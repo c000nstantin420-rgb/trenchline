@@ -194,14 +194,14 @@ func setup(g) -> void:
 	_buildPause()
 
 
-func _flat(c: Color, border: Color = Color(1, 1, 1, 0.08), r: int = 6) -> StyleBoxFlat:
+func _flat(c: Color, border: Color = Color(1, 1, 1, 0.08), r: int = 6, mx: float = 6.0) -> StyleBoxFlat:
 	var s := StyleBoxFlat.new()
 	s.bg_color = c
 	s.set_corner_radius_all(r)
 	s.set_border_width_all(1)
 	s.border_color = border
-	s.content_margin_left = 6.0
-	s.content_margin_right = 6.0
+	s.content_margin_left = mx
+	s.content_margin_right = mx
 	s.content_margin_top = 4.0
 	s.content_margin_bottom = 4.0
 	return s
@@ -305,6 +305,10 @@ func _buildBottomBar() -> void:
 		b.add_theme_font_size_override("font_size", 12)
 		b.focus_mode = Control.FOCUS_NONE
 		_style_btn(b)
+		b.add_theme_stylebox_override("normal", _flat(Color(0.09, 0.12, 0.15, 0.95), Color(1, 1, 1, 0.1), 6, 1.0))
+		b.add_theme_stylebox_override("hover", _flat(Color(0.14, 0.2, 0.25, 0.98), Color(0.25, 0.5, 0.65), 6, 1.0))
+		b.add_theme_stylebox_override("pressed", _flat(Color(0.16, 0.28, 0.36, 1.0), Color(0.25, 0.5, 0.65), 6, 1.0))
+		b.add_theme_stylebox_override("disabled", _flat(Color(0.07, 0.08, 0.09, 0.75), Color(1, 1, 1, 0.04), 6, 1.0))
 		b.pressed.connect(_on_order_pressed.bind(id))
 		order_bar.add_child(b)
 		order_btns[id] = b
@@ -668,7 +672,7 @@ func _refresh_order_buttons() -> void:
 		if id in ["trench", "rail", "bridge", "depot", "bunker", "demolish"]:
 			base_col = Color(0.96, 0.86, 0.6)
 		b.add_theme_color_override("font_color", Color(1.0, 0.85, 0.4) if active else base_col)
-		b.add_theme_stylebox_override("normal", _flat(Color(0.16, 0.26, 0.33, 1.0) if active else Color(0.09, 0.12, 0.15, 0.95), Color(1.0, 0.85, 0.4, 0.9) if active else Color(1, 1, 1, 0.1)))
+		b.add_theme_stylebox_override("normal", _flat(Color(0.16, 0.26, 0.33, 1.0) if active else Color(0.09, 0.12, 0.15, 0.95), Color(1.0, 0.85, 0.4, 0.9) if active else Color(1, 1, 1, 0.1), 6, 1.0))
 
 
 # ============================================================ per-frame update

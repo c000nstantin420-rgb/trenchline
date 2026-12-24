@@ -80,13 +80,14 @@ func _p(wpos: Vector2, lift: float = 0.0) -> Vector2:
 
 func _circ(wpos: Vector2, r_px: float, n: int = 18) -> PackedVector2Array:
 	var pts := PackedVector2Array()
+	var y0: float = view.ground_y(wpos) + 0.04
 	for k in n:
 		var a: float = TAU * float(k) / float(n)
-		pts.append(view.world_to_screen(wpos + Vector2(cos(a), sin(a)) * r_px, 0.04))
+		pts.append(view.project_y(wpos + Vector2(cos(a), sin(a)) * r_px, y0))
 	return pts
 
 
-func _circ_line(wpos: Vector2, r_px: float, col: Color, w: float, n: int = 20) -> void:
+func _circ_line(wpos: Vector2, r_px: float, col: Color, w: float, n: int = 16) -> void:
 	var pts: PackedVector2Array = _circ(wpos, r_px, n)
 	pts.append(pts[0])
 	draw_polyline(pts, col, w, true)

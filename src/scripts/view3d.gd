@@ -273,7 +273,7 @@ func _build_chunk(cc: Vector2i) -> void:
 		chunks[cc] = mi
 	mi.mesh = mesh
 	mi.material_override = terrain_mat
-	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 
 
 func _build_trees() -> void:
@@ -385,6 +385,10 @@ func screen_to_world(sp: Vector2) -> Vector2:
 func world_to_screen(wpos: Vector2, lift: float = 0.0) -> Vector2:
 	var p: Vector3 = Vector3(wpos.x / TS, ground_y(wpos) + lift, wpos.y / TS)
 	return cam.unproject_position(p)
+
+
+func project_y(wpos: Vector2, y: float) -> Vector2:
+	return cam.unproject_position(Vector3(wpos.x / TS, y, wpos.y / TS))
 
 
 func screen_scale(wpos: Vector2) -> float:

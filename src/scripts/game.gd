@@ -68,6 +68,23 @@ var _touch_center: Vector2 = Vector2.ZERO
 var _touch_dist: float = 0.0
 var _touch_valid: bool = false
 var _menu_help: bool = false
+var _web_t: float = 0.0
+
+
+func _web_status(delta: float) -> void:
+	if not OS.has_feature("web"):
+		return
+	_web_t -= delta
+	if _web_t > 0.0:
+		return
+	_web_t = 0.5
+	var d: Dictionary = {
+		"v": "0.1.0", "state": state, "t": snappedf(time_s, 0.1), "units": units.size(),
+		"fps": int(Engine.get_frames_per_second()), "winner": winner,
+		"vp0": snappedf(float(vp[0]), 0.1), "vp1": snappedf(float(vp[1]), 0.1),
+		"kills0": int(stats.get("kills", [0, 0])[0]), "pools": [int(pools[0]["fuel"]), int(pools[0]["ammo"])],
+	}
+	JavaScriptBridge.eval("window.__tl = " + JSON.stringify(d) + ";")
 
 
 func _ready() -> void:
@@ -194,6 +211,7 @@ func _process(delta: float) -> void:
 		pass
 	_update_visibility(delta)
 	_update_overlays()
+	_web_status(delta)
 	# camera shake
 	if _shake > 0.0:
 		_shake = maxf(0.0, _shake - delta * 1.6)

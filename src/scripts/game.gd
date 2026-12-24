@@ -96,6 +96,10 @@ func _web_status(delta: float) -> void:
 		"vp0": snappedf(float(vp[0]), 0.1), "vp1": snappedf(float(vp[1]), 0.1),
 		"kills0": int(stats.get("kills", [0, 0])[0]), "pools": [int(pools[0]["fuel"]), int(pools[0]["ammo"])],
 		"soldiers": soldiers.size(), "view3d": view3d != null, "gfx": gfx_quality,
+		"proc_ms": snappedf(Performance.get_monitor(Performance.TIME_PROCESS) * 1000.0, 0.01),
+		"draws": int(Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME)),
+		"prims": int(Performance.get_monitor(Performance.RENDER_TOTAL_PRIMITIVES_IN_FRAME)),
+		"objs": int(Performance.get_monitor(Performance.RENDER_TOTAL_OBJECTS_IN_FRAME)),
 	}
 	JavaScriptBridge.eval("window.__tl = " + JSON.stringify(d) + ";")
 

@@ -10,6 +10,7 @@ const FxScript = preload("res://scripts/fx.gd")
 const AudioScript = preload("res://scripts/audio.gd")
 const AiScript = preload("res://scripts/ai.gd")
 const HudScript = preload("res://scripts/hud.gd")
+const SoldierLayerScript = preload("res://scripts/soldier_layer.gd")
 
 const SIM_DT := 1.0 / 30.0
 const TS := 32
@@ -25,6 +26,10 @@ var camera: Camera2D = null
 var ai = null
 
 var units: Array = []
+var soldiers: Array = []
+var _sgrid: Dictionary = {}
+var _sgrid_t: float = 0.0
+var nades_fly: Array = []
 var pools: Array = []
 var prod_queue: Array = [[], []]
 var prod_timer: Array = [0.0, 0.0]
@@ -83,6 +88,7 @@ func _web_status(delta: float) -> void:
 		"fps": int(Engine.get_frames_per_second()), "winner": winner,
 		"vp0": snappedf(float(vp[0]), 0.1), "vp1": snappedf(float(vp[1]), 0.1),
 		"kills0": int(stats.get("kills", [0, 0])[0]), "pools": [int(pools[0]["fuel"]), int(pools[0]["ammo"])],
+		"soldiers": soldiers.size(),
 	}
 	JavaScriptBridge.eval("window.__tl = " + JSON.stringify(d) + ";")
 
@@ -105,6 +111,11 @@ func _ready() -> void:
 	fx = FxScript.new()
 	add_child(fx)
 
+	var sl = SoldierLayerScript.new()
+	sl.game = self
+	sl.z_index = 5
+	add_child(sl)
+
 	fog = FogScript.new()
 	world.add_child(fog.rect)
 
@@ -113,7 +124,7 @@ func _ready() -> void:
 	audio.warm()
 
 	pools = [Data.POOL_START[0].duplicate(), Data.POOL_START[1].duplicate()]
-	stats = {"kills": [0, 0], "built": [0, 0], "lost": [0, 0]}
+	stats = {"kills": [0, 0], "built": [0, 0], "lost": [0, 0], "sk": [0, 0]}
 	ai = AiScript.new()
 	ai.setup(self, Data.OPFOR)
 
@@ -155,6 +166,10 @@ func start_game() -> void:
 	pools = [Data.POOL_START[0].duplicate(), Data.POOL_START[1].duplicate()]
 	vp = [0.0, 0.0]
 	_vp_acc = 0.0
+	soldiers.clear()
+	_sgrid.clear()
+	_sgrid_t = 0.0
+	nades_fly.clear()
 	for t in 2:
 		prod_queue[t].clear()
 		prod_timer[t] = 0.0
@@ -190,6 +205,8 @@ func spawn_unit(kind: String, team: int, pos: Vector2):
 	add_child(u)
 	u.setup(self, kind, team, pos)
 	units.append(u)
+	if u.role == "inf":
+		_build_sgrid()
 	return u
 
 
@@ -226,13 +243,19 @@ func sim_step(dt: float) -> void:
 	time_s += dt
 	sim_ticks += 1
 	_no_spotter_t = maxf(0.0, _no_spotter_t - dt)
+	_sgrid_t -= dt
+	if _sgrid_t <= 0.0:
+		_sgrid_t = 0.10
+		_build_sgrid()
 	for u in units.duplicate():
 		if is_instance_valid(u) and u.alive:
 			u.update(dt)
 	if sim_ticks % 3 == 0:
 		_separate()
+		_soldier_push()
 	_update_projectiles(dt)
 	_update_arty(dt)
+	_update_nades(dt)
 	_supply_acc += dt
 	if _supply_acc >= 0.25:
 		var sdt: float = _supply_acc
@@ -253,6 +276,79 @@ func sim_step(dt: float) -> void:
 		_vp_step(vdt)
 	# prune dead selection
 	_clean_sel()
+
+
+func _build_sgrid() -> void:
+	_sgrid.clear()
+	for sd in soldiers:
+		if not sd.alive:
+			continue
+		if sd.position.x < 0.0 or sd.position.y < 0.0 or sd.position.x >= Data.MAP_PX or sd.position.y >= Data.MAP_PX:
+			continue
+		var k: int = (int(sd.position.x / 256.0) + 64) * 8192 + int(sd.position.y / 256.0) + 64
+		if not _sgrid.has(k):
+			_sgrid[k] = []
+		_sgrid[k].append(sd)
+
+
+func soldiers_near(pos: Vector2, r: float) -> Array:
+	var out: Array = []
+	if _sgrid.is_empty():
+		return out
+	var c0x: int = int((pos.x - r) / 256.0) + 64
+	var c1x: int = int((pos.x + r) / 256.0) + 64
+	var c0y: int = int((pos.y - r) / 256.0) + 64
+	var c1y: int = int((pos.y + r) / 256.0) + 64
+	for cy in range(c0y, c1y + 1):
+		for cx in range(c0x, c1x + 1):
+			var k: int = cx * 8192 + cy
+			if _sgrid.has(k):
+				out.append_array(_sgrid[k])
+	return out
+
+
+func _soldier_push() -> void:
+	if _sgrid.is_empty():
+		return
+	for sd in soldiers:
+		if not sd.alive or sd.squad == null or sd.squad.garrison != null or sd.squad.in_transport != null:
+			continue
+		for o in soldiers_near(sd.position, 12.0):
+			if o == sd or not o.alive or o.squad == null or o.squad.garrison != null:
+				continue
+			var dv: Vector2 = sd.position - o.position
+			var d2: float = dv.length_squared()
+			if d2 >= 100.0 or d2 < 0.0001:
+				continue
+			var dd: float = sqrt(d2)
+			var push: float = (10.0 - dd) * 0.25
+			var nrm: Vector2 = dv / dd
+			var np: Vector2 = sd.position + nrm * push
+			if not world.is_solid_cell(world.cell_of(np)):
+				sd.position = np
+
+
+func throw_grenade(src, pos: Vector2) -> void:
+	nades_fly.append({"from": src.position, "to": pos, "t": 0.0, "dur": 0.75, "team": src.team})
+	fx.arc(src.position, pos, 0.75)
+	audio.play("click", src.position, -14.0, 0.6)
+
+
+func _update_nades(dt: float) -> void:
+	var i: int = nades_fly.size() - 1
+	while i >= 0:
+		var n: Dictionary = nades_fly[i]
+		n["t"] = float(n["t"]) + dt
+		if float(n["t"]) >= float(n["dur"]):
+			nades_fly.remove_at(i)
+			explode(n["to"], Data.GRENADE_BLAST, Data.GRENADE_DMG, Data.GRENADE_AP, int(n["team"]), null)
+		i -= 1
+
+
+func on_soldier_died(s) -> void:
+	stats["sk"][1 - s.team] += 1
+	fx.smoke(s.position, 1.3, 4.5, Color(0.32, 0.1, 0.08, 0.5))
+	soldiers.erase(s)
 
 
 func _vp_step(dt: float) -> void:
@@ -335,6 +431,15 @@ func unit_visible_to(u, observer_team: int) -> bool:
 		return false
 	if u.team == observer_team:
 		return true
+	if u.get("squad") != null:
+		return soldier_visible_to(u, observer_team)
+	if u.get("role") == "inf":
+		for sd in u.soldiers:
+			if soldier_visible_to(sd, observer_team):
+				return true
+		return false
+	if u.get("role") == null and u.get("in_transport") == null:
+		return fog.explored_at(observer_team, world.cell_of(u.position))
 	if u.in_transport != null:
 		return false
 	if u.garrison != null:
@@ -350,15 +455,46 @@ func unit_visible_to(u, observer_team: int) -> bool:
 		concealed = true
 	if not concealed:
 		return true
-	# detectors: proximity of any observer ground unit, or a recon drone close overhead
 	for e in units:
 		if not e.alive or e.team != observer_team or e.garrison != null or e.in_transport != null:
 			continue
 		var d: float = e.position.distance_to(u.position)
-		if e.kind == "recon" or e.role == "air":
-			if d <= Data.DRONE_FOREST_DETECT and e.role == "air":
+		if e.role == "air":
+			if e.kind == "recon" and d <= Data.DRONE_FOREST_DETECT:
 				return true
-			if e.role != "air" and d <= Data.FOREST_SNEAK_SEE:
+		elif d <= Data.FOREST_SNEAK_SEE:
+			return true
+	return false
+
+
+func soldier_visible_to(s, observer_team: int) -> bool:
+	if s == null or not is_instance_valid(s) or not s.alive:
+		return false
+	if s.team == observer_team:
+		return true
+	var sq = s.squad
+	if sq == null or not sq.alive:
+		return false
+	if sq.in_transport != null:
+		return false
+	if sq.garrison != null:
+		return fog.explored_at(observer_team, world.cell_of(sq.garrison.position))
+	if not fog.visible_pos(observer_team, s.position):
+		return false
+	var concealed: bool = false
+	if bool(sq.def.get("stealth", false)) and float(s.reveal_t) <= 0.0:
+		concealed = true
+	var c: Vector2i = world.cell_of(s.position)
+	if world.ground_at(c.x, c.y) == Data.G_FOREST and float(s.reveal_t) <= 0.0:
+		concealed = true
+	if not concealed:
+		return true
+	for e in units:
+		if not e.alive or e.team != observer_team or e.garrison != null or e.in_transport != null:
+			continue
+		var d: float = e.position.distance_to(s.position)
+		if e.role == "air":
+			if e.kind == "recon" and d <= Data.DRONE_FOREST_DETECT:
 				return true
 		elif d <= Data.FOREST_SNEAK_SEE:
 			return true
@@ -396,17 +532,24 @@ func _bridge_collapsed(cx: int, cy: int) -> void:
 				u.position = world.nearest_free_point(cp + Vector2(0, 70))
 				u.path = PackedVector2Array()
 				u.path_i = 0
+	for sd in soldiers.duplicate():
+		if not sd.alive or sd.squad == null or sd.squad.garrison != null or sd.squad.in_transport != null:
+			continue
+		if world.cell_of(sd.position) == Vector2i(cx, cy):
+			sd.take_damage(130.0, 20.0, cp, "blast", self)
+			if sd.alive:
+				sd.position = world.nearest_free_point(cp + Vector2(0, 70))
 
 
 func _separate() -> void:
 	var n: int = units.size()
 	for i in n:
 		var a = units[i]
-		if not a.alive or a.garrison != null or a.in_transport != null or a.role == "air":
+		if not a.alive or a.garrison != null or a.in_transport != null or a.role == "air" or a.role == "inf":
 			continue
 		for j in range(i + 1, n):
 			var b = units[j]
-			if not b.alive or b.garrison != null or b.in_transport != null or b.role == "air":
+			if not b.alive or b.garrison != null or b.in_transport != null or b.role == "air" or b.role == "inf":
 				continue
 			var dv: Vector2 = b.position - a.position
 			var min_d: float = (a.radius + b.radius) * 0.9
@@ -474,6 +617,9 @@ func _supply_tick(dt: float) -> void:
 				best_d = d
 				best = b
 		if best != null:
+			if u.role == "inf":
+				u.resupply_from(best, dt)
+				continue
 			var rate2: float = Data.UNIT_RESUPPLY_RATE * dt
 			var gf: float = minf(minf(need_f, best.stock_fuel), rate2)
 			var ga: float = minf(minf(need_a, best.stock_ammo), rate2)
@@ -692,7 +838,9 @@ func _target_point(t) -> Vector2:
 func fire_bullet(src, t, w: Dictionary, _i: int) -> void:
 	if t == null or not is_instance_valid(t) or not t.alive:
 		return
-	var from: Vector2 = src.position + Vector2.from_angle(src.turret_a if src.has_turret else src.heading) * (src.radius * 0.9)
+	var is_sol: bool = src.get("wclass") != null
+	var reach: float = src.radius * (1.4 if is_sol else 0.9)
+	var from: Vector2 = src.position + Vector2.from_angle(src.turret_a if src.has_turret else src.heading) * reach
 	var to: Vector2 = _target_point(t)
 	var dist: float = from.distance_to(to)
 	var falloff: float = clampf(1.35 - dist / maxf(float(w.get("range", 200.0)), 1.0), 0.45, 1.0)
@@ -707,11 +855,17 @@ func fire_bullet(src, t, w: Dictionary, _i: int) -> void:
 	if randf() < 0.35:
 		fx.tracer(from, hit.lerp(from, 0.35), Color(1.0, 0.78, 0.4), 1.2)
 	t.take_damage(dmg, float(w.get("ap", 1.0)), src.position, "direct", self)
-	var kind: String = src.kind
-	if kind in ["ifv", "aa", "tank"]:
-		audio.play("mg", from, -12.0, _rng.randf_range(0.92, 1.08))
+	var snd: String = ""
+	if is_sol:
+		snd = str(w.get("sound", "rifle"))
+	elif src.kind in ["ifv", "aa", "tank"]:
+		snd = "mg"
 	else:
-		audio.play("rifle", from, -10.0, _rng.randf_range(0.9, 1.12))
+		snd = "rifle"
+	if snd == "mg":
+		audio.play("mg", from, -16.0 if is_sol else -12.0, _rng.randf_range(0.92, 1.08))
+	else:
+		audio.play("rifle", from, -12.0 if is_sol else -10.0, _rng.randf_range(0.9, 1.12))
 
 
 func fire_shell(src, t, w: Dictionary) -> void:
@@ -868,16 +1022,28 @@ func explode(pos: Vector2, radius: float, dmg: float, ap: float, team: int, excl
 	for u in units.duplicate():
 		if not u.alive or u == exclude:
 			continue
-		if u.garrison != null:
+		if u.garrison != null or u.role == "inf":
 			continue
 		var d: float = maxf(0.0, u.position.distance_to(pos) - u.radius * 0.5)
 		if d <= radius:
 			u.take_damage(dmg * (1.0 - d / radius), ap, pos, "blast", self)
+	for sd in soldiers_near(pos, radius + 12.0):
+		if not sd.alive or sd == exclude:
+			continue
+		if sd.squad == null or sd.squad.garrison != null or sd.squad.in_transport != null:
+			continue
+		var ds: float = maxf(0.0, sd.position.distance_to(pos) - 4.0)
+		if ds <= radius:
+			sd.take_damage(dmg * (1.0 - ds / radius), ap, pos, "blast", self)
 	if radius >= 30.0 and dmg >= 40.0:
 		_damage_bridges(pos, radius + 10.0, dmg)
 
 
 func on_unit_died(u) -> void:
+	if u.role == "inf":
+		for sd in u.soldiers:
+			sd.alive = false
+			soldiers.erase(sd)
 	stats["kills"][1 - u.team] += 1
 	stats["lost"][u.team] += 1
 	var big: bool = u.role == "veh"

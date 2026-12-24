@@ -47,6 +47,9 @@ func clear_units() -> void:
 	game.sel = []
 	game.projectiles.clear()
 	game.arty_shells.clear()
+	game.nades_fly.clear()
+	game.soldiers.clear()
+	game._sgrid.clear()
 
 
 func clear_depots() -> void:
@@ -185,6 +188,7 @@ func _run() -> void:
 	var u_tr = mk("rifle", 0, world.tile_center(cells[1]))
 	var u_op = mk("rifle", 0, world.tile_center(cells[1]) + Vector2(0, 140))
 	u_op.position = world.nearest_free_point(u_op.position)
+	u_op.snap_soldiers()
 	var hp_before: float = u_tr.hp
 	u_tr.take_damage(40.0, 1.0, u_tr.position + Vector2(100, 0), "direct", game)
 	var dmg_tr: float = hp_before - u_tr.hp
@@ -360,6 +364,8 @@ func _run() -> void:
 	var u_g = mk("rifle", 0, world.tile_center(g2))
 	u_t.position = world.tile_center(tcell)
 	u_g.position = world.tile_center(g2)
+	u_t.snap_soldiers()
+	u_g.snap_soldiers()
 	hp_before = u_t.hp
 	u_t.take_damage(40.0, 1.0, u_t.position + Vector2(80, 0), "direct", game)
 	var dmg_t: float = hp_before - u_t.hp
@@ -426,6 +432,147 @@ func _run() -> void:
 	ok(world.strct_at(bcell.x, bcell.y) != Data.S_BRIDGE, "engineer demolished the bridge", "strct %d" % world.strct_at(bcell.x, bcell.y))
 	ok(world.is_solid_cell(bcell), "collapsed span blocks the crossing again")
 	ok((not is_instance_valid(on_bridge)) or (not on_bridge.alive) or on_bridge.hp < on_bridge.max_hp, "unit on the bridge was hurt by the collapse")
+
+	# ---------------------------------------------------------- S1. individual soldiers exist & sync
+	clear_units()
+	var sq1 = mk("rifle", 0, near(Vector2(120, -150)))
+	ok(sq1.soldiers.size() == 5, "rifle squad fields 5 individual soldiers", str(sq1.soldiers.size()))
+	var dmin: float = 1e9
+	for i in sq1.soldiers.size():
+		for j in range(i + 1, sq1.soldiers.size()):
+			dmin = minf(dmin, sq1.soldiers[i].position.distance_to(sq1.soldiers[j].position))
+	ok(dmin > 3.0, "soldiers occupy individual positions", "min %.1f px" % dmin)
+	var sum_hp: float = 0.0
+	var sum_am: float = 0.0
+	for sd in sq1.soldiers:
+		sum_hp += sd.hp
+		sum_am += sd.ammo
+	ok(is_equal_approx(sq1.hp, sum_hp) and is_equal_approx(sq1.ammo, sum_am), "squad hp/ammo are the sum of its soldiers", "%.0f/%.0f" % [sq1.hp, sq1.ammo])
+	ok(sq1.soldiers[4].wclass == "saw" and sq1.soldiers[0].wclass == "rifle", "fire team has a SAW gunner")
+	ok(sq1.soldiers[0].max_grenades == 2, "riflemen carry grenades")
+
+	# ---------------------------------------------------------- S2. one soldier dies, squad fights on
+	var s0 = sq1.soldiers[0]
+	s0.take_damage(9999.0, 1.0, s0.position + Vector2(50, 0), "direct", game)
+	ok(not s0.alive and sq1.alive and sq1.alive_soldier_count() == 4, "one soldier dies, squad fights on", "%d left" % sq1.alive_soldier_count())
+	ok(sq1.hp < sq1.max_hp - 50.0, "squad hp drops with the soldier", "%.0f/%.0f" % [sq1.hp, sq1.max_hp])
+	var kk: int = int(game.stats["kills"][1])
+	for sd in sq1.soldiers.duplicate():
+		if sd.alive:
+			sd.take_damage(9999.0, 1.0, sd.position, "direct", game)
+	ok(not sq1.alive and not game.units.has(sq1), "last soldier down removes the squad")
+	ok(int(game.stats["kills"][1]) == kk + 1, "squad kill counted once", "%d -> %d" % [kk, int(game.stats["kills"][1])])
+
+	# ---------------------------------------------------------- S3. per-soldier cover from own tile
+	clear_units()
+	var tcell2: Vector2i = find_cell_type("town", 118, 100, 20)
+	var sqc = mk("rifle", 0, world.tile_center(g2))
+	var sa = sqc.soldiers[0]
+	var sb = sqc.soldiers[1]
+	sa.position = world.tile_center(tcell2)
+	sb.position = world.tile_center(g2)
+	sa.suppress = 0.0
+	sb.suppress = 0.0
+	var d_a: float = sa.take_damage(40.0, 1.0, sa.position + Vector2(60, 0), "direct", game)
+	var d_b: float = sb.take_damage(40.0, 1.0, sb.position + Vector2(60, 0), "direct", game)
+	ok(d_a < d_b - 3.0, "soldier in town rubble takes less than one in the open", "town %.1f vs open %.1f" % [d_a, d_b])
+
+	# ---------------------------------------------------------- S4. firefight consumes individual ammo
+	clear_units()
+	var sqa = mk("rifle", 0, near(Vector2(120, -150)))
+	var sqb = mk("rifle", 1, near(Vector2(280, -150)))
+	game.fog.compute(game)
+	var ammo_before: Array = []
+	for sd in sqa.soldiers:
+		ammo_before.append(sd.ammo)
+	ticks(30 * 4)
+	var fired_some: bool = false
+	for i in sqa.soldiers.size():
+		if sqa.soldiers[i].ammo < float(ammo_before[i]):
+			fired_some = true
+	ok(fired_some, "individual soldiers consume their own rounds")
+	var alive_sum: float = 0.0
+	for sd in sqa.soldiers:
+		if sd.alive:
+			alive_sum += sd.ammo
+	ok(is_equal_approx(sqa.ammo, alive_sum), "squad ammo mirrors soldier ammo", "%.0f" % sqa.ammo)
+	var en_hurt: bool = false
+	for sd in sqb.soldiers:
+		if not sd.alive or sd.hp < sd.max_hp - 0.5:
+			en_hurt = true
+	ok(en_hurt, "enemy soldiers take individual hits")
+	ok(int(game.stats["sk"][0]) + int(game.stats["sk"][1]) > 0, "soldier casualties tracked", "%d/%d" % [int(game.stats["sk"][0]), int(game.stats["sk"][1])])
+
+	# ---------------------------------------------------------- S5. individual resupply from depot
+	clear_units()
+	clear_depots()
+	nato_hq = hq0()
+	nato_hq.stock_ammo = nato_hq.cap_ammo
+	var sqr = mk("rifle", 0, near(Vector2(70, -60)))
+	var sd0 = sqr.soldiers[0]
+	sd0.ammo = 5.0
+	ticks(30 * 3)
+	ok(sd0.ammo > 8.0, "depot resupplies individual magazines", "5 -> %.1f" % sd0.ammo)
+
+	# ---------------------------------------------------------- S6. grenades vs entrenched infantry
+	clear_units()
+	var tg_cell: Vector2i = find_cell_type("town", 118, 100, 20)
+	var defender = mk("rifle", 1, world.tile_center(tg_cell))
+	for sd in defender.soldiers:
+		sd.position = world.tile_center(tg_cell)
+	var attacker = mk("rifle", 0, world.tile_center(tg_cell) + Vector2(-95, 0))
+	attacker.position = world.nearest_free_point(world.tile_center(tg_cell) + Vector2(-95, 0))
+	attacker.snap_soldiers()
+	var nades_before: int = 0
+	for sd in attacker.soldiers:
+		nades_before += sd.grenades
+	game.fog.compute(game)
+	var def_hp_before: float = defender.hp
+	ticks(30 * 4)
+	var nades_after: int = 0
+	for sd in attacker.soldiers:
+		nades_after += sd.grenades
+	ok(nades_after < nades_before, "infantry lobs grenades at entrenched troops", "%d -> %d" % [nades_before, nades_after])
+	var def_hp_now: float = defender.hp if is_instance_valid(defender) else 0.0
+	ok((not is_instance_valid(defender)) or (not defender.alive) or def_hp_now < def_hp_before - 5.0, "grenades hurt the entrenched squad", "%.0f -> %.0f" % [def_hp_before, def_hp_now])
+
+	# ---------------------------------------------------------- S7. AT gunners vs riflemen
+	clear_units()
+	var atsq = mk("at", 0, near(Vector2(120, -150)))
+	var enemy_tank = mk("tank", 1, near(Vector2(380, -150)))
+	game.fog.compute(game)
+	ticks(30 * 5)
+	var at_target_is_veh: bool = atsq.soldiers[0].target != null and atsq.soldiers[0].target.get("role") == "veh"
+	var rifle_ignores_armor: bool = atsq.soldiers[2].target == null and is_equal_approx(atsq.soldiers[2].ammo, atsq.soldiers[2].max_ammo)
+	ok(at_target_is_veh, "AT gunner targets the tank", str(atsq.soldiers[0].target))
+	ok(rifle_ignores_armor, "riflemen do not waste rounds on armor")
+	var tank_hp: float = enemy_tank.hp if is_instance_valid(enemy_tank) else 0.0
+	ok((not is_instance_valid(enemy_tank)) or tank_hp < enemy_tank.max_hp - 10.0, "AT4 round damaged the tank", "%.0f" % tank_hp)
+
+	# ---------------------------------------------------------- S8. sniper team + soldier hill range
+	clear_units()
+	var snq = mk("sniper", 0, near(Vector2(120, -150)))
+	ok(snq.soldiers.size() == 2 and snq.soldiers[0].wclass == "sniper" and snq.soldiers[1].wclass == "spotter", "sniper team = sniper + spotter")
+	var hcell2: Vector2i = find_cell_type("hill", 40, 60, 120)
+	var flat_r: float = snq.soldiers[0].range_px()
+	snq.soldiers[0].position = world.tile_center(hcell2)
+	ok(snq.soldiers[0].range_px() > flat_r + 100.0, "sniper soldier shoots farther from a hill", "%.0f -> %.0f" % [flat_r, snq.soldiers[0].range_px()])
+
+	# ---------------------------------------------------------- S9. soldiers follow squad in formation
+	clear_units()
+	var sqm = mk("rifle", 0, near(Vector2(120, -150)))
+	var a0: Vector2 = sqm.position
+	sqm.order_move(a0 + Vector2(150, 0))
+	ticks(30 * 5)
+	var far_off: float = 0.0
+	var moved_n: int = 0
+	for sd in sqm.soldiers:
+		if sd.alive:
+			far_off = maxf(far_off, sd.position.distance_to(sqm.position))
+			if sd.position.distance_to(a0) > 60.0:
+				moved_n += 1
+	ok(moved_n == 5, "all soldiers march with the squad", "%d/5 moved" % moved_n)
+	ok(far_off < 45.0, "soldiers hold squad formation", "max %.0f px off" % far_off)
 
 	# ---------------------------------------------------------- 20. victory points
 	clear_units()

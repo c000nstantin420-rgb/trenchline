@@ -3,6 +3,7 @@ extends Node2D
 
 const Data = preload("res://scripts/data.gd")
 const Art = preload("res://scripts/art.gd")
+const SoldierScript = preload("res://scripts/soldier.gd")
 const TS := 32
 
 const TURRET_KINDS := ["tank", "ifv", "howitzer", "mlrs", "aa"]
@@ -59,6 +60,7 @@ var hull: Sprite2D = null
 var turret: Sprite2D = null
 var men: Array = []
 var _man_off: Array = []
+var soldiers: Array = []
 
 
 func setup(g, k: String, t: int, pos: Vector2) -> void:
@@ -86,6 +88,8 @@ func setup(g, k: String, t: int, pos: Vector2) -> void:
 	for i in weapons.size():
 		cds.append(0.0)
 	_build_visuals()
+	if role == "inf":
+		_spawn_soldiers()
 	z_index = 6 if role == "air" else (5 if role == "inf" else 4)
 
 
@@ -99,18 +103,7 @@ func _build_visuals() -> void:
 		shadow.modulate = Color(1, 1, 1, 0.7)
 	add_child(shadow)
 	if role == "inf":
-		var n: int = int(def.get("squadsize", 4))
-		var form: Array = FORM_6 if n >= 6 else FORM_4
-		if n == 2:
-			form = [Vector2(-6, -4), Vector2(6, 6)]
-		var stex: Texture2D = Art.soldier_tex(team)
-		for i in n:
-			var s := Sprite2D.new()
-			s.texture = stex
-			s.position = form[i % form.size()]
-			add_child(s)
-			men.append(s)
-			_man_off.append(s.position)
+		pass  # individual soldiers are drawn by SoldierLayer
 	else:
 		hull = Sprite2D.new()
 		hull.texture = Art.unit_tex(kind, team)
@@ -119,6 +112,124 @@ func _build_visuals() -> void:
 			turret = Sprite2D.new()
 			turret.texture = Art.turret_tex(kind, team)
 			add_child(turret)
+
+
+func _spawn_soldiers() -> void:
+	var comp: Array = Data.INF_COMP.get(kind, Data.INF_COMP["rifle"])
+	var form: Array = FORM_6 if comp.size() > FORM_4.size() else FORM_4
+	if comp.size() == 2:
+		form = [Vector2(-6, -4), Vector2(6, 6)]
+	_man_off.clear()
+	soldiers.clear()
+	for i in comp.size():
+		var cs = comp[i]
+		var sd = SoldierScript.new()
+		sd.game = game
+		sd.squad = self
+		sd.team = team
+		sd.idx = i
+		sd.setup(str(cs[0]), float(cs[1]), int(cs[2]))
+		sd.slot = form[i % form.size()]
+		_man_off.append(sd.slot)
+		sd.position = position + sd.slot.rotated(heading)
+		soldiers.append(sd)
+		game.soldiers.append(sd)
+	_recalc_bounds()
+	hp = max_hp
+	ammo = max_ammo
+
+
+func _recalc_bounds() -> void:
+	max_hp = 0.0
+	max_ammo = 0.0
+	for sd in soldiers:
+		max_hp += sd.max_hp
+		max_ammo += sd.max_ammo
+	_sync_from_soldiers()
+
+
+func _sync_from_soldiers() -> void:
+	var thp: float = 0.0
+	var tammo: float = 0.0
+	for sd in soldiers:
+		if sd.alive:
+			thp += sd.hp
+			tammo += sd.ammo
+	hp = thp
+	ammo = tammo
+
+
+func alive_soldier_count() -> int:
+	var n: int = 0
+	for sd in soldiers:
+		if sd.alive:
+			n += 1
+	return n
+
+
+func snap_soldiers() -> void:
+	for sd in soldiers:
+		if sd.alive:
+			sd.position = position + sd.slot.rotated(heading)
+
+
+func on_soldier_died(sd) -> void:
+	_sync_from_soldiers()
+	if alive_soldier_count() == 0 and alive:
+		die(game)
+
+
+func resupply_from(b, dt: float) -> void:
+	var rate: float = Data.UNIT_RESUPPLY_RATE * 0.25 * dt
+	for sd in soldiers:
+		if not sd.alive:
+			continue
+		if sd.ammo < sd.max_ammo - 0.01 and b.stock_ammo > 0.05:
+			var take: float = minf(minf(sd.max_ammo - sd.ammo, b.stock_ammo), rate)
+			sd.ammo += take
+			b.stock_ammo = float(b.stock_ammo) - take
+		if sd.grenades < sd.max_grenades and b.stock_ammo > Data.GRENADE_STOCK_COST + 0.05:
+			b.stock_ammo = float(b.stock_ammo) - Data.GRENADE_STOCK_COST
+			sd.grenades += 1
+	_sync_from_soldiers()
+
+
+func give_ammo(a: float) -> float:
+	if role != "inf":
+		var g2: float = minf(a, max(0.0, max_ammo - ammo))
+		ammo += g2
+		return g2
+	var given: float = 0.0
+	for sd in soldiers:
+		if not sd.alive:
+			continue
+		var need: float = sd.max_ammo - sd.ammo
+		if need > 0.05 and given < a:
+			var g: float = minf(need, a - given)
+			sd.ammo += g
+			given += g
+	_sync_from_soldiers()
+	return given
+
+
+func _damage_soldiers(dmg: float, ap: float, from_pos: Vector2, dtype: String, g) -> float:
+	var n: int = alive_soldier_count()
+	if n == 0:
+		return 0.0
+	var per: float = dmg / float(n)
+	var total: float = 0.0
+	for sd in soldiers.duplicate():
+		if sd.alive:
+			total += sd.take_damage(per, ap, from_pos, dtype, g)
+	_sync_from_soldiers()
+	return total
+
+
+func _inf_tick(dt: float) -> void:
+	for sd in soldiers:
+		if sd.alive:
+			sd.update(dt)
+	_sync_from_soldiers()
 
 
 func cell() -> Vector2i:
@@ -208,6 +319,7 @@ func _leave_garrison() -> void:
 	position = game.world.nearest_free_point(position)
 	garrison = null
 	visible = true
+	snap_soldiers()
 
 
 func order_move(pos: Vector2, attack: bool = false, keep_route: bool = false) -> void:
@@ -292,6 +404,7 @@ func order_unload() -> void:
 		p.in_transport = null
 		p.visible = true
 		p.position = game.world.nearest_free_point(position + Vector2(40, 28))
+		p.snap_soldiers()
 		p._clear_order()
 
 
@@ -337,7 +450,10 @@ func update(dt: float) -> void:
 	_moved = false
 	if garrison != null:
 		position = garrison.position
-		_update_combat(dt)
+		if role == "inf":
+			_inf_tick(dt)
+		else:
+			_update_combat(dt)
 		return
 	if reveal_t > 0.0:
 		reveal_t = maxf(0.0, reveal_t - dt)
@@ -385,7 +501,10 @@ func update(dt: float) -> void:
 				game.audio.play("alarm", position)
 		elif fuel > 5.0:
 			_fuel_warned = false
-	_update_combat(dt)
+	if role == "inf":
+		_inf_tick(dt)
+	else:
+		_update_combat(dt)
 
 
 func _update_visual_facing() -> void:
@@ -805,8 +924,7 @@ func supply_nearby(dt: float) -> void:
 			cargo_f -= gf
 		if u.max_ammo > 0.0 and u.ammo < u.max_ammo - 0.1 and cargo_a > 0.0:
 			var ga: float = minf(minf(u.max_ammo - u.ammo, cargo_a), rate * 2.0)
-			u.ammo += ga
-			cargo_a -= ga
+			cargo_a -= u.give_ammo(ga)
 		if cargo_f + cargo_a <= 0.05:
 			return
 
@@ -889,6 +1007,8 @@ func _aimed_at(p: Vector2) -> bool:
 
 
 func _update_combat(dt: float) -> void:
+	if role == "inf":
+		return
 	for i in cds.size():
 		if float(cds[i]) > 0.0:
 			cds[i] = float(cds[i]) - dt
@@ -992,6 +1112,36 @@ func _acquire():
 		if score < best_score:
 			best_score = score
 			best = e
+	for e in game.soldiers_near(position, max_weapon_range() + 20.0):
+		if not e.alive or e.team == team:
+			continue
+		if e.squad != null and e.squad.garrison != null:
+			continue
+		if not game.soldier_visible_to(e, team):
+			continue
+		var d: float = position.distance_to(e.position)
+		if d > max_weapon_range():
+			continue
+		var ok: bool = false
+		for w in weapons:
+			if str(w.get("kind", "")) == "kamikaze":
+				continue
+			if not _w_should_use(w, e, d):
+				continue
+			if str(w.get("kind", "")) == "arty":
+				ok = true
+				break
+			if game.world.los(my_cell, e.cell()):
+				ok = true
+				break
+		if not ok:
+			continue
+		var score3: float = d
+		if float(weapons[0].get("ap", 0.0)) >= 60.0:
+			score3 += 500.0
+		if score3 < best_score:
+			best_score = score3
+			best = e
 	return best
 
 
@@ -1028,6 +1178,8 @@ func take_damage(dmg: float, ap: float, from_pos: Vector2, dtype: String, g) -> 
 	if garrison != null and dtype != "inside":
 		garrison.take_damage(dmg, g)
 		return 0.0
+	if role == "inf":
+		return _damage_soldiers(dmg, ap, from_pos, dtype, g)
 	var applied: float = dmg
 	var is_inf: bool = role == "inf"
 	if role == "veh":
@@ -1083,6 +1235,10 @@ func die(g) -> void:
 		return
 	alive = false
 	hp = 0.0
+	if role == "inf":
+		for sd in soldiers:
+			sd.alive = false
+			sd.hp = 0.0
 	if garrison != null:
 		garrison.remove_garrison(self)
 		garrison = null
@@ -1092,6 +1248,7 @@ func die(g) -> void:
 		p.in_transport = null
 		p.visible = true
 		p.position = game.world.nearest_free_point(position + Vector2(30, 20))
+		p.snap_soldiers()
 		p._clear_order()
 	if in_transport != null and is_instance_valid(in_transport):
 		if in_transport.passenger == self:

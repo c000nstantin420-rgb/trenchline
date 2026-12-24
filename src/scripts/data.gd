@@ -29,6 +29,31 @@ const GARRISON_RANGE := 1.15
 const FOREST_SNEAK_SEE := 130.0
 const DRONE_FOREST_DETECT := 200.0
 
+# --- individual soldier simulation
+const SOLDIER_HP := 70.0
+const SOLDIER_RADIUS := 6.0
+const GRENADE_DMG := 72.0
+const GRENADE_AP := 12.0
+const GRENADE_BLAST := 68.0
+const GRENADE_RANGE := 150.0
+const GRENADE_CD := 16.0
+const GRENADE_STOCK_COST := 4.0
+const SOLDIER_WEAPONS := {
+	"rifle": {"name": "Rifle", "range": 230.0, "dmg": 6.0, "ap": 1.0, "rof": 1.3, "kind": "bullet", "sound": "rifle", "aim": 0.55},
+	"saw": {"name": "SAW", "range": 260.0, "dmg": 4.6, "ap": 2.0, "rof": 5.5, "kind": "bullet", "sound": "mg", "aim": 0.35},
+	"smg": {"name": "SMG", "range": 170.0, "dmg": 4.2, "ap": 1.0, "rof": 4.5, "kind": "bullet", "sound": "mg", "aim": 0.3},
+	"sniper": {"name": "Sniper rifle", "range": 560.0, "dmg": 44.0, "ap": 12.0, "rof": 0.28, "kind": "bullet", "sound": "rifle", "aim": 1.1},
+	"at": {"name": "AT4", "range": 430.0, "dmg": 125.0, "ap": 85.0, "rof": 0.15, "kind": "atgm", "travel": 520.0, "blast": 40.0, "aim": 0.9},
+	"spotter": {"name": "Carbine", "range": 180.0, "dmg": 3.5, "ap": 1.0, "rof": 1.0, "kind": "bullet", "sound": "rifle", "aim": 0.45},
+}
+# per squad kind: list of [weapon class, rounds carried, grenades]
+const INF_COMP := {
+	"rifle": [["rifle", 70, 2], ["rifle", 70, 2], ["rifle", 70, 2], ["rifle", 70, 2], ["saw", 130, 1]],
+	"engineer": [["smg", 70, 2], ["smg", 70, 2], ["smg", 70, 2], ["rifle", 70, 2]],
+	"sniper": [["sniper", 16, 0], ["spotter", 45, 1]],
+	"at": [["at", 4, 0], ["at", 4, 0], ["rifle", 70, 1], ["rifle", 70, 1]],
+}
+
 
 # --- struct layer
 const S_NONE := 0

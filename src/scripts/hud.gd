@@ -156,6 +156,8 @@ class SelPanel extends Control:
 			if nm.length() > maxc:
 				nm = nm.substr(0, maxi(maxc - 1, 2)) + "."
 			draw_string(f, Vector2(x + 3.0, 42.0), nm, HORIZONTAL_ALIGNMENT_LEFT, -1, 9, Color(0.8, 0.86, 0.92))
+			if u.role == "inf":
+				draw_string(f, Vector2(x + 3.0, size.y - 5.0), "%d/%d" % [u.alive_soldier_count(), u.soldiers.size()], HORIZONTAL_ALIGNMENT_LEFT, -1, 9, Color(0.82, 0.9, 0.98))
 			var bw: float = cw - 8.0
 			draw_rect(Rect2(x + 4.0, 48.0, bw, 5.0), Color(0.02, 0.03, 0.04, 0.9))
 			draw_rect(Rect2(x + 4.0, 48.0, bw * clampf(u.hp / u.max_hp, 0.0, 1.0), 5.0), Color(0.35, 0.88, 0.45))

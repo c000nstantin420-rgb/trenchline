@@ -494,6 +494,45 @@ static func shadow_tex() -> Texture2D:
 	return tex
 
 
+static func soldier_tex_ext(team: int, wclass: String) -> Texture2D:
+	var key: String = "soldx:%d:%s" % [team, wclass]
+	if _cache.has(key):
+		return _cache[key]
+	var tc: Array = _team_colors(team)
+	var acc: Color = Data.TEAM_COLORS[team] if team >= 0 else C_NEUTRAL
+	var img: Image = Image.create(14, 14, false, Image.FORMAT_RGBA8)
+	img.fill(Color(0, 0, 0, 0))
+	_rect(img, 1, 7, 3, 4, tc[0])
+	_rect(img, 4, 6, 6, 7, tc[0])
+	_rect(img, 4, 6, 6, 2, tc[1])
+	_circle(img, 7.0, 5.0, 3.4, tc[1])
+	_circle(img, 6.0, 4.2, 1.7, tc[2])
+	_rect(img, 5, 9, 4, 1, acc)
+	match wclass:
+		"sniper":
+			_rect(img, 9, 6, 5, 1, Color("#262a22"))
+			_rect(img, 8, 4, 3, 1, Color("#1b1f1a"))
+			_rect(img, 10, 5, 2, 1, Color("#2f342b"))
+		"saw":
+			_rect(img, 9, 6, 4, 2, Color("#262a22"))
+			_rect(img, 11, 8, 2, 2, Color("#4a4f42"))
+		"smg":
+			_rect(img, 10, 6, 3, 2, Color("#262a22"))
+		"at":
+			_rect(img, 1, 4, 9, 3, Color("#3d4334"))
+			_rect(img, 10, 4, 2, 3, Color("#20241d"))
+			_rect(img, 11, 5, 1, 1, acc)
+		"spotter":
+			_rect(img, 8, 3, 4, 2, Color("#20241d"))
+			_px(img, 9, 3, acc)
+			_px(img, 11, 3, acc)
+		_:
+			_rect(img, 10, 6, 3, 2, Color("#262a22"))
+	var tex: ImageTexture = ImageTexture.create_from_image(img)
+	_cache[key] = tex
+	return tex
+
+
 # ============================================================ buildings
 
 static func building_tex(kind: String, team: int) -> Texture2D:

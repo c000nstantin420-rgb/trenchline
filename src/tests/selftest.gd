@@ -1,0 +1,457 @@
+extends SceneTree
+## Headless rules test: godot --headless --path . --script tests/selftest.gd
+
+const Data = preload("res://scripts/data.gd")
+const DT := 1.0 / 30.0
+
+var game = null
+var passes: int = 0
+var fails: int = 0
+
+
+func _initialize() -> void:
+	call_deferred("_run")
+
+
+func ok(cond: bool, name: String, detail: String = "") -> void:
+	if cond:
+		passes += 1
+		print("PASS  " + name + ("   [" + detail + "]" if detail != "" else ""))
+	else:
+		fails += 1
+		print("FAIL  " + name + ("   [" + detail + "]" if detail != "" else ""))
+
+
+func ticks(n: int) -> void:
+	for i in n:
+		game.sim_step(DT)
+
+
+func hq0():
+	return game.hq_of(Data.NATO)
+
+
+func near(off: Vector2) -> Vector2:
+	return game.world.nearest_free_point(hq0().position + off)
+
+
+func mk(kind: String, team: int, pos: Vector2):
+	return game.spawn_unit(kind, team, game.world.nearest_free_point(pos))
+
+
+func clear_units() -> void:
+	for u in game.units.duplicate():
+		u.alive = false
+		game.units.erase(u)
+		u.free()
+	game.sel = []
+	game.projectiles.clear()
+	game.arty_shells.clear()
+
+
+func clear_depots() -> void:
+	for b in game.world.buildings.duplicate():
+		if b.kind == "depot":
+			game.world.remove_building(b)
+	_reindex_bi()
+
+
+func _reindex_bi() -> void:
+	game.world.buildings = game.world.buildings.filter(func(b): return is_instance_valid(b) and not b.is_queued_for_deletion())
+	for i in range(game.world.bi.size()):
+		game.world.bi[i] = 0
+	for i in range(game.world.buildings.size()):
+		var b = game.world.buildings[i]
+		b.idx = i
+		for y in range(b.cy, b.cy + b.h):
+			for x in range(b.cx, b.cx + b.w):
+				game.world.bi[y * Data.MAPW + x] = i + 1
+
+
+func find_place(kind: String, x0: int, y0: int, x1: int, y1: int) -> Vector2i:
+	for y in range(y0, y1):
+		for x in range(x0, x1):
+			if game.world.can_place(kind, x, y):
+				return Vector2i(x, y)
+	return Vector2i(-1, -1)
+
+
+func find_cell_type(kind: String, cx: int, cy: int, radius: int = 60) -> Vector2i:
+	for r in range(0, radius):
+		for dy in range(-r, r + 1):
+			for dx in range(-r, r + 1):
+				if absi(dx) != r and absi(dy) != r:
+					continue
+				var x: int = cx + dx
+				var y: int = cy + dy
+				if not game.world.in_bounds(x, y):
+					continue
+				var c := Vector2i(x, y)
+				if game.world.is_solid_cell(c):
+					continue
+				var g: int = game.world.ground_at(x, y)
+				if kind == "town" and g == Data.G_TOWN and game.world.strct_at(x, y) == Data.S_NONE:
+					return c
+				if kind == "hill" and game.world.elev_at(x, y) != 0:
+					return c
+				if kind == "forest" and g == Data.G_FOREST:
+					return c
+	return Vector2i(-1, -1)
+
+
+func _run() -> void:
+	game = load("res://main.tscn").instantiate()
+	root.add_child(game)
+	await process_frame
+	await process_frame
+	game.manual_sim = true
+	game.ai.enabled = false
+	game.state = "menu"
+	game.start_game()
+	await process_frame
+	var world = game.world
+
+	# ---------------------------------------------------------- 1. world
+	ok(world.ground.size() == 192 * 192, "world is 192x192 tiles", str(world.ground.size()))
+	var n_water: int = 0
+	var n_town: int = 0
+	var n_forest: int = 0
+	var n_hill: int = 0
+	for i in world.ground.size():
+		if world.ground[i] == Data.G_WATER:
+			n_water += 1
+		elif world.ground[i] == Data.G_TOWN:
+			n_town += 1
+		elif world.ground[i] == Data.G_FOREST:
+			n_forest += 1
+		if world.elev[i] != 0:
+			n_hill += 1
+	ok(n_water > 600, "river carved", str(n_water))
+	ok(n_town > 400, "towns exist", str(n_town))
+	ok(n_forest > 400, "forests exist", str(n_forest))
+	ok(n_hill > 80, "hills exist", str(n_hill))
+	ok(world.towns.size() == 2 and world.towns[0]["houses"].size() >= 10 and world.towns[1]["houses"].size() >= 6, "two towns with houses", "%d/%d" % [world.towns[0]["houses"].size(), world.towns[1]["houses"].size()])
+	var nato_hq = game.hq_of(0)
+	var op_hq = game.hq_of(1)
+	ok(nato_hq != null and op_hq != null, "both HQs exist")
+	ok(game.units.size() == 14, "starting forces spawned", str(game.units.size()))
+	var path: PackedVector2Array = world.find_path(nato_hq.position, op_hq.position)
+	ok(path.size() > 40, "path NATO HQ -> OPFOR HQ exists", "%d pts" % path.size())
+	var oc0: Dictionary = game.objective_control()
+	ok(int(oc0["total"]) >= 16, "objectives registered", "%d total" % int(oc0["total"]))
+
+	# ---------------------------------------------------------- 2. fog
+	game.fog.compute(game)
+	ok(game.fog.visible_at(0, world.cell_of(nato_hq.position + Vector2(0, 40))), "fog: own base visible")
+	ok(not game.fog.visible_at(0, Vector2i(180, 28)), "fog: enemy base not visible")
+	ok(game.fog.explored_at(0, world.cell_of(nato_hq.position + Vector2(0, 40))), "fog: explored bit set")
+
+	# ---------------------------------------------------------- 3. movement + fuel
+	clear_units()
+	game.pools[0] = {"fuel": 1400.0, "ammo": 1800.0, "men": 500.0}
+	var sq = mk("rifle", 0, near(Vector2(120, -150)))
+	var p0: Vector2 = sq.position
+	sq.order_move(p0 + Vector2(170, 0))
+	ticks(150)
+	ok(sq.position.distance_to(p0) > 90.0, "squad follows move order", "%.0f px" % sq.position.distance_to(p0))
+	var tk = mk("tank", 0, near(Vector2(420, -200)))
+	var f0: float = tk.fuel
+	var tk0: Vector2 = tk.position
+	tk.order_move(tk.position + Vector2(210, 0))
+	ticks(150)
+	ok(tk.fuel < f0 - 0.5, "tank burns fuel while moving", "%.1f -> %.1f" % [f0, tk.fuel])
+	ok(tk.position.distance_to(tk0) > 60.0, "tank moved", "%.0f px" % tk.position.distance_to(tk0))
+
+	# ---------------------------------------------------------- 4. trench + cover
+	clear_units()
+	var cells: Array = []
+	for y in range(144, 168):
+		for x in range(4, 40):
+			if game.work_cell_ok("trench", Vector2i(x, y)) and game.work_cell_ok("trench", Vector2i(x + 1, y)) and game.work_cell_ok("trench", Vector2i(x + 2, y)):
+				cells = [Vector2i(x, y), Vector2i(x + 1, y), Vector2i(x + 2, y)]
+				break
+		if cells.size() == 3:
+			break
+	ok(cells.size() == 3, "found 3 trench cells", str(cells))
+	var eng = mk("engineer", 0, world.tile_center(cells[0]) + Vector2(-40, 60))
+	eng.order_work("trench", cells)
+	ticks(30 * 24)
+	var n_tr: int = 0
+	for c in cells:
+		if world.strct_at(c.x, c.y) == Data.S_TRENCH:
+			n_tr += 1
+	ok(n_tr == 3, "engineer dug the trench line", "%d/3" % n_tr)
+	clear_units()
+	var u_tr = mk("rifle", 0, world.tile_center(cells[1]))
+	var u_op = mk("rifle", 0, world.tile_center(cells[1]) + Vector2(0, 140))
+	u_op.position = world.nearest_free_point(u_op.position)
+	var hp_before: float = u_tr.hp
+	u_tr.take_damage(40.0, 1.0, u_tr.position + Vector2(100, 0), "direct", game)
+	var dmg_tr: float = hp_before - u_tr.hp
+	hp_before = u_op.hp
+	u_op.take_damage(40.0, 1.0, u_op.position + Vector2(100, 0), "direct", game)
+	var dmg_op: float = hp_before - u_op.hp
+	ok(dmg_tr < dmg_op * 0.6, "trench halves incoming fire", "trench %.1f vs open %.1f" % [dmg_tr, dmg_op])
+
+	# ---------------------------------------------------------- 5. combat
+	clear_units()
+	var kills_pre: int = int(game.stats["kills"][0])
+	var ua = mk("rifle", 0, near(Vector2(120, -150)))
+	var ub = mk("rifle", 1, near(Vector2(270, -150)))
+	game.fog.compute(game)
+	ticks(30 * 6)
+	ok((ub.hp < ub.max_hp - 0.5) or not ub.alive, "auto-fire damages enemy in range", "hp %.1f" % ub.hp)
+	if ub.alive:
+		ub.take_damage(9999.0, 10.0, ua.position, "direct", game)
+	ok(not is_instance_valid(ub) or not ub.alive, "dead unit removed")
+	ok(int(game.stats["kills"][0]) == kills_pre + 1, "kill counted", "%d -> %d" % [kills_pre, int(game.stats["kills"][0])])
+	ok(not game.units.has(ub), "unit left the units array")
+
+	# ---------------------------------------------------------- 6. armour model
+	clear_units()
+	var t1 = mk("tank", 1, near(Vector2(120, -150)))
+	t1.heading = 0.0
+	var d0: float = t1.take_damage(10.0, 1.0, t1.position + Vector2(200, 0), "direct", game)
+	ok(is_equal_approx(d0, 0.0) and is_equal_approx(t1.hp, t1.max_hp), "small arms bounce off tank front", "dmg %.1f" % d0)
+	var dfront: float = t1.take_damage(100.0, 95.0, t1.position + Vector2(300, 0), "direct", game)
+	t1.hp = t1.max_hp
+	var drear: float = t1.take_damage(100.0, 95.0, t1.position + Vector2(-300, 0), "direct", game)
+	ok(drear > dfront and dfront > 50.0, "rear hit hurts more than front", "front %.1f rear %.1f" % [dfront, drear])
+
+	# ---------------------------------------------------------- 7. truck supply route
+	clear_units()
+	clear_depots()
+	nato_hq = hq0()
+	nato_hq.stock_fuel = nato_hq.cap_fuel
+	nato_hq.stock_ammo = nato_hq.cap_ammo
+	var dcell: Vector2i = find_place("depot", 16, 144, 30, 158)
+	ok(dcell.x >= 0, "depot spot found", str(dcell))
+	var depot = world.add_building("depot", dcell.x, dcell.y, 0)
+	ok(is_equal_approx(depot.stock_fuel + depot.stock_ammo, 0.0), "fresh depot starts empty")
+	var tr = mk("truck", 0, near(Vector2(90, -70)))
+	tr.order_supply_route(depot)
+	ticks(30 * 32)
+	ok(depot.stock_fuel + depot.stock_ammo > 30.0, "truck shuttle stocked the depot", "%.0f units" % (depot.stock_fuel + depot.stock_ammo))
+
+	# ---------------------------------------------------------- 8. rail link fills depot
+	clear_units()
+	var rdepot = null
+	for x in range(13, 24):
+		if world.strct_at(x, 142) == Data.S_RAIL and world.can_place("depot", x, 143):
+			rdepot = world.add_building("depot", x, 143, 0)
+			break
+	ok(rdepot != null, "depot placed beside rail", str(rdepot.cx if rdepot != null else -1))
+	game.recompute_links()
+	ok(rdepot != null and rdepot.linked, "rail-connected depot becomes linked")
+	game.pools[0] = {"fuel": 1400.0, "ammo": 1800.0, "men": 500.0}
+	var s_before: float = rdepot.stock_fuel + rdepot.stock_ammo
+	ticks(90)
+	ok(rdepot.stock_fuel + rdepot.stock_ammo > s_before + 20.0, "linked depot fills from the pool", "%.0f -> %.0f" % [s_before, rdepot.stock_fuel + rdepot.stock_ammo])
+
+	# ---------------------------------------------------------- 9. fuel stall
+	clear_units()
+	clear_depots()
+	var tk2 = mk("tank", 0, near(Vector2(420, -60)))
+	tk2.fuel = 0.0
+	var tp0: Vector2 = tk2.position
+	tk2.order_move(tp0 + Vector2(200, 0))
+	ticks(90)
+	ok(tk2.position.distance_to(tp0) < 1.0, "empty tank does not move", "%.1f px" % tk2.position.distance_to(tp0))
+
+	# ---------------------------------------------------------- 10. economy + production
+	clear_depots()
+	game.pools[0] = {"fuel": 1400.0, "ammo": 1800.0, "men": 500.0}
+	var f_before: float = float(game.pools[0]["fuel"])
+	var a_before: float = float(game.pools[0]["ammo"])
+	ticks(90)
+	ok(float(game.pools[0]["fuel"]) > f_before and float(game.pools[0]["ammo"]) > a_before, "HQ income grows the pool", "fuel %.1f -> %.1f" % [f_before, game.pools[0]["fuel"]])
+	game.pools[0] = {"fuel": 1400.0, "ammo": 1800.0, "men": 500.0}
+	var queued: bool = game.queue_build(0, "truck")
+	ok(queued and is_equal_approx(float(game.pools[0]["fuel"]), 1280.0) and is_equal_approx(float(game.pools[0]["ammo"]), 1700.0), "queue_build deducts cost", "fuel %.0f ammo %.0f" % [game.pools[0]["fuel"], game.pools[0]["ammo"]])
+	ticks(30 * 18)
+	var has_truck: bool = false
+	for u in game.units:
+		if u.alive and u.team == 0 and u.kind == "truck":
+			has_truck = true
+	ok(has_truck, "produced truck spawned after build time")
+	var queued2: bool = game.queue_build(0, "sniper")
+	ok(queued2, "sniper is buildable")
+
+	# ---------------------------------------------------------- 11. capture
+	clear_units()
+	var house = null
+	for b in world.buildings:
+		if b.alive and b.kind == "house":
+			house = b
+			break
+	ok(house != null, "town house exists")
+	var hp_team: int = house.team
+	var cap = mk("rifle", 0, house.position + Vector2(0, float(house.h) * 16.0 + 34.0))
+	ticks(30 * 9)
+	ok(house.team == 0 and hp_team != 0, "infantry captured the house", "team %d" % house.team)
+
+	# ---------------------------------------------------------- 12. artillery needs a spotter
+	clear_units()
+	var kpre: int = int(game.stats["kills"][0])
+	var how = mk("howitzer", 0, near(Vector2(60, -430)))
+	var prey = mk("rifle", 1, how.position + Vector2(820, 0))
+	game.fog.compute(game)
+	ticks(30 * 3)
+	ok(is_equal_approx(how.ammo, how.max_ammo) and game.arty_shells.is_empty(), "artillery holds fire without a spotter", "ammo %.0f shells %d" % [how.ammo, game.arty_shells.size()])
+	var __spot = mk("recon", 0, prey.position + Vector2(60, 0))
+	game.fog.compute(game)
+	ticks(30 * 4)
+	ok(how.ammo < how.max_ammo or not game.arty_shells.is_empty() or int(game.stats["kills"][0]) > kpre, "artillery fires with a drone spotting", "ammo %.1f shells %d" % [how.ammo, game.arty_shells.size()])
+	ok(int(game.stats["kills"][0]) > kpre or (is_instance_valid(prey) and prey.alive and prey.hp < prey.max_hp - 1.0), "shell hit the spotted target", "hp %.0f" % (prey.hp if is_instance_valid(prey) else 0.0))
+
+	# ---------------------------------------------------------- 13. sniper stealth + detection
+	clear_units()
+	var sniper = mk("sniper", 0, near(Vector2(120, -150)))
+	var watcher = mk("rifle", 1, sniper.position + Vector2(200, 0))
+	watcher.position = world.nearest_free_point(watcher.position)
+	game.fog.compute(game)
+	ok(not game.unit_visible_to(sniper, 1), "sniper stays hidden at 200 px in the open")
+	watcher.position = world.nearest_free_point(sniper.position + Vector2(70, 0))
+	game.fog.compute(game)
+	ok(game.unit_visible_to(sniper, 1), "enemy within 130 px detects the sniper")
+	watcher.position = world.nearest_free_point(sniper.position + Vector2(320, 0))
+	game.fog.compute(game)
+	ticks(30 * 2)
+	ok(sniper.reveal_t > 0.0 and (watcher.hp < watcher.max_hp or not watcher.alive), "sniper fires and is revealed by the shot", "reveal %.1f watcher hp %.0f" % [sniper.reveal_t, watcher.hp])
+
+	# ---------------------------------------------------------- 14. forest hides from drones
+	clear_units()
+	var fcell: Vector2i = find_cell_type("forest", 40, 60, 90)
+	ok(fcell.x >= 0, "forest cell found", str(fcell))
+	var hidden = mk("rifle", 1, world.tile_center(fcell))
+	var drone_far = mk("recon", 0, world.tile_center(fcell) + Vector2(300, 0))
+	hidden.position = world.tile_center(fcell)
+	drone_far.position = world.nearest_free_point(world.tile_center(fcell) + Vector2(300, 0))
+	game.fog.compute(game)
+	ok(not game.unit_visible_to(hidden, 0), "forest hides infantry from a drone 300 px away")
+	drone_far.position = world.nearest_free_point(world.tile_center(fcell) + Vector2(90, 0))
+	game.fog.compute(game)
+	ok(game.unit_visible_to(hidden, 0), "drone close overhead (90 px) detects the hidden squad")
+
+	# ---------------------------------------------------------- 15. hill advantage
+	clear_units()
+	var hcell: Vector2i = find_cell_type("hill", 40, 60, 120)
+	ok(hcell.x >= 0, "hill cell found", str(hcell))
+	var hill_sniper = mk("sniper", 0, world.tile_center(hcell))
+	hill_sniper.position = world.tile_center(hcell)
+	var flat_sniper = mk("sniper", 0, near(Vector2(120, -150)))
+	ok(hill_sniper.max_weapon_range() > flat_sniper.max_weapon_range() + 100.0, "hill extends sniper range", "hill %.0f vs flat %.0f" % [hill_sniper.max_weapon_range(), flat_sniper.max_weapon_range()])
+	ok(hill_sniper.vision_px() > flat_sniper.vision_px() + 40.0, "hill extends vision", "hill %.0f vs flat %.0f" % [hill_sniper.vision_px(), flat_sniper.vision_px()])
+
+	# ---------------------------------------------------------- 16. urban combat differs
+	clear_units()
+	var tcell: Vector2i = find_cell_type("town", 118, 100, 20)
+	ok(tcell.x >= 0, "town cell found", str(tcell))
+	var g2 := Vector2i(-1, -1)
+	for yy in range(140, 160):
+		for xx in range(20, 40):
+			if world.ground_at(xx, yy) == Data.G_GRASS and world.strct_at(xx, yy) == Data.S_NONE and not world.is_solid_cell(Vector2i(xx, yy)):
+				g2 = Vector2i(xx, yy)
+				break
+		if g2.x >= 0:
+			break
+	ok(g2.x >= 0, "open grass cell found", str(g2))
+	var u_t = mk("rifle", 0, world.tile_center(tcell))
+	var u_g = mk("rifle", 0, world.tile_center(g2))
+	u_t.position = world.tile_center(tcell)
+	u_g.position = world.tile_center(g2)
+	hp_before = u_t.hp
+	u_t.take_damage(40.0, 1.0, u_t.position + Vector2(80, 0), "direct", game)
+	var dmg_t: float = hp_before - u_t.hp
+	hp_before = u_g.hp
+	u_g.take_damage(40.0, 1.0, u_g.position + Vector2(80, 0), "direct", game)
+	var dmg_g: float = hp_before - u_g.hp
+	ok(dmg_t < dmg_g - 3.0, "town rubble gives better cover than open field", "town %.1f vs grass %.1f" % [dmg_t, dmg_g])
+	u_t.hp = u_t.max_hp
+	u_g.hp = u_g.max_hp
+	u_t.take_damage(100.0, 20.0, u_t.position + Vector2(80, 0), "blast", game)
+	var blast_t: float = u_t.max_hp - u_t.hp
+	u_g.take_damage(100.0, 20.0, u_g.position + Vector2(80, 0), "blast", game)
+	var blast_g: float = u_g.max_hp - u_g.hp
+	ok(blast_t < blast_g - 5.0, "shelling is weaker in town", "town %.1f vs grass %.1f" % [blast_t, blast_g])
+	var tv = mk("tank", 0, world.tile_center(tcell))
+	tv.position = world.tile_center(tcell)
+	var gv = mk("tank", 0, world.tile_center(g2))
+	gv.position = world.tile_center(g2)
+	ok(tv.eff_speed() < gv.eff_speed() - 5.0, "vehicles crawl through town rubble", "town %.0f vs grass %.0f" % [tv.eff_speed(), gv.eff_speed()])
+
+	# ---------------------------------------------------------- 17. engineer builds depot
+	clear_units()
+	game.pools[0] = {"fuel": 1400.0, "ammo": 1800.0, "men": 500.0}
+	var bspot: Vector2i = find_place("depot", 18, 148, 30, 160)
+	ok(bspot.x >= 0, "build spot found", str(bspot))
+	var eng2 = mk("engineer", 0, world.tile_center(bspot) + Vector2(0, 120))
+	eng2.order_build("depot", bspot)
+	ticks(30 * 42)
+	var built = world.building_at(bspot)
+	ok(built != null and built.kind == "depot" and built.team == 0, "engineer built the depot", str(built.kind if built != null else "none"))
+
+	# ---------------------------------------------------------- 18. engineer lays rail
+	var rc := Vector2i(-1, -1)
+	for y in range(150, 166):
+		for x in range(16, 44):
+			if game.work_cell_ok("rail", Vector2i(x, y)):
+				rc = Vector2i(x, y)
+				break
+		if rc.x >= 0:
+			break
+	ok(rc.x >= 0, "rail cell valid", str(rc))
+	eng2 = mk("engineer", 0, world.tile_center(rc) + Vector2(60, 0))
+	eng2.order_work("rail", [rc])
+	ticks(30 * 16)
+	ok(world.strct_at(rc.x, rc.y) == Data.S_RAIL, "engineer laid rail")
+
+	# ---------------------------------------------------------- 19. demolish a bridge
+	clear_units()
+	game.pools[0] = {"fuel": 1400.0, "ammo": 1800.0, "men": 500.0}
+	var bcell: Vector2i = world.bridge_sites[0]
+	var bpos: Vector2 = world.tile_center(bcell)
+	var on_bridge = mk("truck", 1, bpos)
+	on_bridge.position = bpos
+	var eng3 = null
+	for dv in [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]:
+		var nc := Vector2i(bcell.x + dv.x, bcell.y + dv.y)
+		if not world.is_solid_cell(nc):
+			eng3 = mk("engineer", 0, world.tile_center(nc))
+			eng3.position = world.tile_center(nc)
+			break
+	ok(eng3 != null, "engineer posted next to bridge")
+	eng3.order_work("demolish", [bcell])
+	ticks(30 * 6)
+	ok(world.strct_at(bcell.x, bcell.y) != Data.S_BRIDGE, "engineer demolished the bridge", "strct %d" % world.strct_at(bcell.x, bcell.y))
+	ok(world.is_solid_cell(bcell), "collapsed span blocks the crossing again")
+	ok((not is_instance_valid(on_bridge)) or (not on_bridge.alive) or on_bridge.hp < on_bridge.max_hp, "unit on the bridge was hurt by the collapse")
+
+	# ---------------------------------------------------------- 20. victory points
+	clear_units()
+	for b in world.buildings:
+		if b.alive and (b.kind == "oil" or b.kind == "factory" or b.kind == "station" or b.kind == "house"):
+			b.team = 0
+	var oc1: Dictionary = game.objective_control()
+	ok(int(oc1[0]) == int(oc1["total"]) and int(oc1["total"]) >= 16, "owning all objectives counts everything", "%d/%d" % [int(oc1[0]), int(oc1["total"])])
+	var vp0: float = float(game.vp[0])
+	game.vp[1] = 99.5
+	game._vp_step(1.0)
+	ok(float(game.vp[0]) > vp0 + 1.0, "holding the map earns victory points fast", "vp0 %.1f -> %.1f" % [vp0, game.vp[0]])
+	for b in world.buildings:
+		if b.alive and (b.kind == "oil" or b.kind == "factory" or b.kind == "station" or b.kind == "house"):
+			b.team = 1
+	game._vp_step(1.0)
+	ok(game.state == "end" and game.winner == 1, "reaching 100 VP wins the game", "state=%s winner=%d" % [game.state, game.winner])
+	game.state = "play"
+	game.winner = -1
+	game.vp = [0.0, 0.0]
+
+	# ---------------------------------------------------------- 21. HQ kill still wins
+	op_hq = game.hq_of(1)
+	ok(op_hq != null, "OPFOR HQ still there")
+	op_hq.take_damage(999999.0, game)
+	ok(game.state == "end" and game.winner == 0, "destroying enemy HQ wins the game", "state=%s winner=%d" % [game.state, game.winner])
+
+	print("RESULT: %d passed, %d failed" % [passes, fails])
+	quit(1 if fails > 0 else 0)

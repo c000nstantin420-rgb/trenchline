@@ -1,0 +1,293 @@
+extends RefCounted
+## Data.gd — static definitions for Trenchline (all balance numbers live here).
+
+const TS := 32
+const MAPW := 192
+const MAPH := 192
+const MAP_PX := 6144.0
+const SEED := 2027
+
+# --- ground ids
+const G_GRASS := 0
+const G_FIELD := 1
+const G_FOREST := 2
+const G_TOWN := 3
+const G_ROAD := 4
+const G_WATER := 5
+const G_MUD := 6
+
+const G_COST := [1.0, 1.05, 1.85, 1.12, 0.68, 0.0, 1.45]   # path cost weight
+const G_MOVE := [1.0, 1.0, 0.55, 1.0, 1.25, 0.0, 0.72]     # actual speed multiplier
+const G_COVER := [1.0, 0.92, 0.65, 0.72, 1.0, 1.0, 1.0]    # incoming direct dmg mult (inf)
+const HILL_VISION_MULT := 1.35
+const HILL_SNIPER_RANGE := 1.30
+const HILL_SPEED := 0.90
+const TOWN_VEH_SPEED := 0.72
+const TOWN_INF_DMG := 1.15
+const TOWN_BLAST_MULT := 0.80
+const GARRISON_RANGE := 1.15
+const FOREST_SNEAK_SEE := 130.0
+const DRONE_FOREST_DETECT := 200.0
+
+
+# --- struct layer
+const S_NONE := 0
+const S_TRENCH := 1
+const S_BRIDGE := 2
+const S_RAIL := 3
+
+# --- teams
+const NATO := 0
+const OPFOR := 1
+const CAP := 4000.0
+
+const TEAM_COLORS := [Color(0.36, 0.82, 1.0), Color(1.0, 0.42, 0.32)]
+
+# --- tunables
+const CAPTURE_RADIUS := 96.0
+const SUPPLY_RADIUS := 300.0
+const TRUCK_AURA := 260.0
+const POOL_START := [
+	{"fuel": 1400.0, "ammo": 1800.0, "men": 500.0},
+	{"fuel": 1400.0, "ammo": 1800.0, "men": 500.0},
+]
+const TRUCK_CARGO := 300.0
+const TRUCK_LOAD_RATE := 80.0
+const DEPOT_FILL_RATE := 40.0
+const UNIT_RESUPPLY_RATE := 20.0
+const UNIT_CAP := 60
+const DETECT_RANGE := 120.0
+const DRONE_DETECT_RANGE := 430.0
+const SNIPER_REVEAL := 5.0
+const VP_WIN := 100.0
+const BRIDGE_HP := 170.0
+
+const UNITS := {
+	"rifle": {
+		"name": "Rifle Squad", "role": "inf", "hp": 100.0, "armor_f": 0.0, "armor_s": 0.0,
+		"speed": 56.0, "radius": 15.0, "vision": 280.0, "fuel": 0.0, "ammo": 30.0,
+		"cost": {"fuel": 40.0, "ammo": 60.0, "men": 80.0}, "time": 12.0,
+		"squadsize": 6, "build": true, "canbuild": true,
+		"desc": "Six riflemen. Captures buildings, garrisons, digs trenches.",
+		"weapons": [
+			{"name": "Rifle", "range": 230.0, "dmg": 6.0, "ap": 1.0, "rof": 1.6, "cost": 0.5, "kind": "bullet", "travel": 0.0, "blast": 0.0},
+			{"name": "AT4", "range": 250.0, "dmg": 70.0, "ap": 60.0, "rof": 0.12, "cost": 3.0, "kind": "shell", "travel": 520.0, "blast": 20.0},
+		],
+	},
+	"engineer": {
+		"name": "Engineer Squad", "role": "inf", "hp": 80.0, "armor_f": 0.0, "armor_s": 0.0,
+		"speed": 56.0, "radius": 15.0, "vision": 240.0, "fuel": 0.0, "ammo": 20.0,
+		"cost": {"fuel": 30.0, "ammo": 70.0, "men": 60.0}, "time": 11.0,
+		"squadsize": 4, "build": true, "canbuild": true,
+		"desc": "Digs trenches, lays rail, builds bridges, depots and bunkers.",
+		"weapons": [
+			{"name": "Rifle", "range": 200.0, "dmg": 4.0, "ap": 1.0, "rof": 1.4, "cost": 0.5, "kind": "bullet", "travel": 0.0, "blast": 0.0},
+		],
+	},
+	"at": {
+		"name": "AT Team", "role": "inf", "hp": 70.0, "armor_f": 0.0, "armor_s": 0.0,
+		"speed": 50.0, "radius": 15.0, "vision": 280.0, "fuel": 0.0, "ammo": 12.0,
+		"cost": {"fuel": 40.0, "ammo": 120.0, "men": 60.0}, "time": 14.0,
+		"squadsize": 4, "build": true, "canbuild": false, "stealth": true,
+		"desc": "Anti-tank guided missile team. Concealed in cover; long reach, deadly against armor.",
+		"weapons": [
+			{"name": "ATGM", "range": 420.0, "dmg": 95.0, "ap": 80.0, "rof": 0.14, "cost": 3.0, "kind": "atgm", "travel": 600.0, "blast": 12.0},
+		],
+	},
+	"sniper": {
+		"name": "Sniper Team", "role": "inf", "hp": 60.0, "armor_f": 0.0, "armor_s": 0.0,
+		"speed": 52.0, "radius": 13.0, "vision": 340.0, "fuel": 0.0, "ammo": 14.0,
+		"cost": {"fuel": 30.0, "ammo": 90.0, "men": 40.0}, "time": 14.0,
+		"squadsize": 2, "build": true, "canbuild": false, "stealth": true,
+		"desc": "Two-man sniper team. Concealed in cover until it fires or an enemy comes close. Long-range precision fire kills infantry.",
+		"weapons": [
+			{"name": "Sniper", "range": 560.0, "dmg": 44.0, "ap": 12.0, "rof": 0.28, "cost": 2.0, "kind": "bullet", "travel": 0.0, "blast": 0.0},
+		],
+	},
+	"tank": {
+		"name": "MBT", "role": "veh", "hp": 420.0, "armor_f": 80.0, "armor_s": 35.0,
+		"speed": 86.0, "radius": 22.0, "vision": 320.0, "fuel": 120.0, "ammo": 24.0, "burn": 0.5,
+		"cost": {"fuel": 280.0, "ammo": 350.0, "men": 90.0}, "time": 30.0,
+		"squadsize": 0, "build": true, "canbuild": false, "turret_speed": 1.6,
+		"desc": "Main battle tank. Packed frontal armor, thirsty for fuel.",
+		"weapons": [
+			{"name": "120mm", "range": 430.0, "dmg": 115.0, "ap": 95.0, "rof": 0.18, "cost": 4.0, "kind": "shell", "travel": 900.0, "blast": 26.0},
+			{"name": "Coax", "range": 230.0, "dmg": 5.0, "ap": 1.0, "rof": 4.0, "cost": 0.5, "kind": "bullet", "travel": 0.0, "blast": 0.0},
+		],
+	},
+	"ifv": {
+		"name": "IFV", "role": "veh", "hp": 200.0, "armor_f": 25.0, "armor_s": 12.0,
+		"speed": 112.0, "radius": 20.0, "vision": 340.0, "fuel": 80.0, "ammo": 30.0, "burn": 0.32,
+		"cost": {"fuel": 160.0, "ammo": 180.0, "men": 60.0}, "time": 21.0,
+		"squadsize": 0, "build": true, "canbuild": false, "turret_speed": 2.4, "transport": 1,
+		"desc": "Fast infantry fighting vehicle. Autocannon, ATGM, carries a squad.",
+		"weapons": [
+			{"name": "25mm", "range": 300.0, "dmg": 11.0, "ap": 20.0, "rof": 4.5, "cost": 1.0, "kind": "bullet", "travel": 0.0, "blast": 0.0},
+			{"name": "ATGM", "range": 380.0, "dmg": 80.0, "ap": 70.0, "rof": 0.1, "cost": 4.0, "kind": "atgm", "travel": 600.0, "blast": 12.0},
+		],
+	},
+	"truck": {
+		"name": "Supply Truck", "role": "veh", "hp": 90.0, "armor_f": 6.0, "armor_s": 4.0,
+		"speed": 98.0, "radius": 20.0, "vision": 280.0, "fuel": 90.0, "ammo": 0.0, "burn": 0.35,
+		"cost": {"fuel": 120.0, "ammo": 100.0, "men": 40.0}, "time": 16.0,
+		"squadsize": 0, "build": true, "canbuild": false, "cargo": 300.0,
+		"desc": "Hauls 300 supply. Right-click a depot to set up an automatic shuttle route.",
+		"weapons": [],
+	},
+	"howitzer": {
+		"name": "Howitzer", "role": "arty", "hp": 160.0, "armor_f": 8.0, "armor_s": 6.0,
+		"speed": 34.0, "radius": 22.0, "vision": 240.0, "fuel": 60.0, "ammo": 20.0, "burn": 0.18,
+		"cost": {"fuel": 180.0, "ammo": 250.0, "men": 50.0}, "time": 26.0,
+		"squadsize": 0, "build": true, "canbuild": false, "turret_speed": 0.6,
+		"desc": "155mm indirect fire. Needs a spotter (any friendly unit or drone) with eyes on target.",
+		"weapons": [
+			{"name": "155mm", "range": 2600.0, "min_range": 420.0, "dmg": 150.0, "ap": 40.0, "rof": 0.05, "cost": 5.0, "kind": "arty", "travel": 520.0, "blast": 90.0},
+		],
+	},
+	"mlrs": {
+		"name": "MLRS", "role": "arty", "hp": 180.0, "armor_f": 10.0, "armor_s": 8.0,
+		"speed": 74.0, "radius": 22.0, "vision": 260.0, "fuel": 90.0, "ammo": 12.0, "burn": 0.3,
+		"cost": {"fuel": 280.0, "ammo": 350.0, "men": 50.0}, "time": 34.0,
+		"squadsize": 0, "build": true, "canbuild": false, "turret_speed": 0.8,
+		"desc": "Rocket artillery. Six-rocket salvo wipes out anything in the open.",
+		"weapons": [
+			{"name": "Rockets", "range": 3000.0, "min_range": 600.0, "dmg": 65.0, "ap": 35.0, "rof": 0.022, "cost": 10.0, "kind": "arty", "travel": 620.0, "blast": 75.0, "salvo": 6, "salvo_delay": 0.14, "salvo_spread": 55.0},
+		],
+	},
+	"recon": {
+		"name": "Recon Drone", "role": "air", "hp": 25.0, "armor_f": 0.0, "armor_s": 0.0,
+		"speed": 150.0, "radius": 10.0, "vision": 560.0, "fuel": 0.0, "ammo": 0.0, "battery": 55.0,
+		"cost": {"fuel": 30.0, "ammo": 70.0, "men": 0.0}, "time": 6.0,
+		"squadsize": 0, "build": true, "canbuild": false,
+		"desc": "Quadcopter spotter. Huge vision, 55 s battery — feeds artillery.",
+		"weapons": [],
+	},
+	"fpv": {
+		"name": "FPV Strike", "role": "air", "hp": 20.0, "armor_f": 0.0, "armor_s": 0.0,
+		"speed": 185.0, "radius": 8.0, "vision": 200.0, "fuel": 0.0, "ammo": 0.0, "battery": 35.0,
+		"cost": {"fuel": 40.0, "ammo": 60.0, "men": 0.0}, "time": 5.0,
+		"squadsize": 0, "build": true, "canbuild": false,
+		"desc": "Kamikaze drone. Send it at a vehicle — one big boom.",
+		"weapons": [
+			{"name": "Warhead", "range": 24.0, "dmg": 110.0, "ap": 70.0, "rof": 99.0, "cost": 0.0, "kind": "kamikaze", "blast": 55.0},
+		],
+	},
+	"aa": {
+		"name": "AA Truck", "role": "veh", "hp": 140.0, "armor_f": 10.0, "armor_s": 6.0,
+		"speed": 96.0, "radius": 20.0, "vision": 380.0, "fuel": 70.0, "ammo": 40.0, "burn": 0.3,
+		"cost": {"fuel": 160.0, "ammo": 200.0, "men": 50.0}, "time": 20.0,
+		"squadsize": 0, "build": true, "canbuild": false, "turret_speed": 3.0,
+		"desc": "Twin 30mm anti-air gun. Shreds drones, cannot hit ground.",
+		"weapons": [
+			{"name": "30mm AA", "range": 400.0, "dmg": 28.0, "ap": 5.0, "rof": 5.0, "cost": 1.0, "kind": "bullet", "travel": 0.0, "blast": 0.0, "aa_only": true},
+		],
+	},
+}
+
+const BUILD_TABS := [
+	["Infantry", ["rifle", "sniper", "engineer", "at"]],
+	["Armor", ["tank", "ifv", "aa"]],
+	["Support", ["howitzer", "mlrs", "recon", "fpv"]],
+	["Logistics", ["truck"]],
+]
+
+const BUILDINGS := {
+	"hq": {
+		"name": "HQ", "w": 4, "h": 4, "hp": 2600.0, "vision": 440.0,
+		"fuel_cap": 2000.0, "ammo_cap": 2000.0, "source": true, "capture": 18.0,
+		"income": {"fuel": 1.4, "ammo": 2.2, "men": 1.5},
+		"cost": {"fuel": 0.0, "ammo": 0.0, "men": 0.0}, "build_time": 0.0, "garrison": false,
+	},
+	"depot": {
+		"name": "Supply Depot", "w": 3, "h": 3, "hp": 700.0, "vision": 300.0,
+		"fuel_cap": 800.0, "ammo_cap": 800.0, "source": false, "capture": 8.0,
+		"income": {}, "cost": {"fuel": 220.0, "ammo": 140.0, "men": 0.0},
+		"build_time": 30.0, "garrison": false, "buildable": true,
+	},
+	"oil": {
+		"name": "Oil Derrick", "w": 2, "h": 2, "hp": 500.0, "vision": 240.0,
+		"fuel_cap": 0.0, "ammo_cap": 0.0, "source": false, "capture": 6.0,
+		"income": {"fuel": 2.8}, "cost": {"fuel": 0.0, "ammo": 0.0, "men": 0.0},
+		"build_time": 0.0, "garrison": false,
+	},
+	"factory": {
+		"name": "Ammo Plant", "w": 3, "h": 3, "hp": 700.0, "vision": 260.0,
+		"fuel_cap": 0.0, "ammo_cap": 0.0, "source": false, "capture": 8.0,
+		"income": {"ammo": 2.6}, "cost": {"fuel": 0.0, "ammo": 0.0, "men": 0.0},
+		"build_time": 0.0, "garrison": false,
+	},
+	"house": {
+		"name": "Town Building", "w": 2, "h": 2, "hp": 350.0, "vision": 200.0,
+		"fuel_cap": 0.0, "ammo_cap": 0.0, "source": false, "capture": 5.0,
+		"income": {"men": 0.5}, "cost": {"fuel": 0.0, "ammo": 0.0, "men": 0.0},
+		"build_time": 0.0, "garrison": true,
+	},
+	"station": {
+		"name": "Rail Station", "w": 3, "h": 3, "hp": 800.0, "vision": 300.0,
+		"fuel_cap": 1200.0, "ammo_cap": 1200.0, "source": true, "capture": 10.0,
+		"income": {"fuel": 0.6, "ammo": 0.6, "men": 0.3},
+		"cost": {"fuel": 0.0, "ammo": 0.0, "men": 0.0}, "build_time": 0.0, "garrison": false,
+	},
+	"bunker": {
+		"name": "Bunker", "w": 2, "h": 2, "hp": 900.0, "vision": 280.0,
+		"fuel_cap": 0.0, "ammo_cap": 0.0, "source": false, "capture": 0.0,
+		"income": {}, "cost": {"fuel": 60.0, "ammo": 140.0, "men": 0.0},
+		"build_time": 16.0, "garrison": true, "buildable": true,
+	},
+}
+
+# Engineer construction jobs (per tile where applicable)
+const ENG_JOBS := {
+	"trench": {"name": "Trench", "key": "T", "time": 1.0, "ammo": 0.0, "line": true,
+		"desc": "Dig a trench line. Heavy cover for infantry."},
+	"rail": {"name": "Rail", "key": "R", "time": 0.8, "ammo": 12.0, "line": true,
+		"desc": "Lay rail. Connects depots to HQ — they refill automatically."},
+	"bridge": {"name": "Bridge", "key": "G", "time": 2.5, "ammo": 30.0, "line": true,
+		"desc": "Span water tiles so vehicles can cross."},
+	"depot": {"name": "Depot", "key": "D", "time": 30.0, "ammo": 140.0, "fuel": 220.0, "line": false,
+		"desc": "Forward supply point. Trucks or rail keep it stocked."},
+	"bunker": {"name": "Bunker", "key": "K", "time": 16.0, "ammo": 140.0, "fuel": 60.0, "line": false,
+		"desc": "Hardened garrison position for infantry."},
+	"demolish": {"name": "Demolish", "key": "X", "time": 1.6, "ammo": 20.0, "line": true,
+		"desc": "Blow a bridge span. Cuts crossings and kills whatever stands on it."},
+}
+
+const ORDER_KEYS := ["rifle", "sniper", "engineer", "at", "tank", "ifv", "aa", "howitzer", "mlrs", "recon", "fpv", "truck"]
+
+
+static func cost_text(id: String) -> String:
+	if id == "":
+		return ""
+	var parts: Array = []
+	if UNITS.has(id):
+		var c: Dictionary = UNITS[id]["cost"]
+		parts.append("%d F" % int(c["fuel"]))
+		parts.append("%d A" % int(c["ammo"]))
+		if float(c["men"]) > 0.0:
+			parts.append("%d M" % int(c["men"]))
+	else:
+		var c2: Dictionary = BUILDINGS[id]["cost"]
+		if float(c2["fuel"]) > 0.0:
+			parts.append("%d F" % int(c2["fuel"]))
+		if float(c2["ammo"]) > 0.0:
+			parts.append("%d A" % int(c2["ammo"]))
+	return "  ".join(parts)
+
+
+static func pool_ok(pool: Dictionary, cost: Dictionary) -> bool:
+	return float(pool["fuel"]) >= float(cost.get("fuel", 0.0)) \
+		and float(pool["ammo"]) >= float(cost.get("ammo", 0.0)) \
+		and float(pool["men"]) >= float(cost.get("men", 0.0))
+
+
+static func pool_pay(pool: Dictionary, cost: Dictionary) -> void:
+	pool["fuel"] = float(pool["fuel"]) - float(cost.get("fuel", 0.0))
+	pool["ammo"] = float(pool["ammo"]) - float(cost.get("ammo", 0.0))
+	pool["men"] = float(pool["men"]) - float(cost.get("men", 0.0))
+
+
+static func wpn(id: String, i: int) -> Dictionary:
+	var w: Array = UNITS[id]["weapons"]
+	if i < 0 or i >= w.size():
+		return {}
+	return w[i]

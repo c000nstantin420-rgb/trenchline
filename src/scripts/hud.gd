@@ -1,0 +1,769 @@
+extends CanvasLayer
+## Hud.gd — every UI element (built in code): top bar, selection, orders, minimap, build menu.
+
+const Data = preload("res://scripts/data.gd")
+const Art = preload("res://scripts/art.gd")
+
+var game = null
+var build_open: bool = false
+var _tab: int = 0
+var terrain_tex: Texture2D = null
+var _t: float = 0.0
+var _last_state: String = ""
+
+# nodes
+var _root: Control = null
+var top_bar: ColorRect = null
+var bottom_bar: ColorRect = null
+var lbl_fuel: Label = null
+var lbl_ammo: Label = null
+var lbl_men: Label = null
+var lbl_vp: Label = null
+var lbl_time: Label = null
+var lbl_cap: Label = null
+var lbl_mode: Label = null
+var btn_pause: Button = null
+var sel_panel = null
+var minimap = null
+var order_bar: HBoxContainer = null
+var btn_build: Button = null
+var build_panel: PanelContainer = null
+var lbl_queue: Label = null
+var tab_buttons: Array = []
+var build_buttons: Dictionary = {}
+var build_defs: Dictionary = {}
+var toast_box: VBoxContainer = null
+var toasts: Array = []
+var menu_overlay: Control = null
+var end_overlay: Control = null
+var pause_lbl: Label = null
+var lbl_end_title: Label = null
+var lbl_end_stats: Label = null
+var order_btns: Dictionary = {}
+
+const ORDER_DEFS := [
+	["move", "Move"], ["attack_move", "Attack"], ["stop", "Stop"], ["hold", "Hold"],
+	["trench", "Trench"], ["rail", "Rail"], ["bridge", "Bridge"], ["demolish", "Demolish"],
+	["depot", "Depot"], ["bunker", "Bunker"],
+]
+
+
+class Minimap extends Control:
+	var hud = null
+
+	func _draw() -> void:
+		var g = hud.game
+		var w: float = size.x
+		var h: float = size.y
+		draw_rect(Rect2(0, 0, w, h), Color(0.04, 0.05, 0.06, 0.96))
+		if g == null:
+			return
+		if hud.terrain_tex != null:
+			draw_texture_rect(hud.terrain_tex, Rect2(0, 0, w, h), false)
+		if g.fog != null and g.fog.mini_tex != null:
+			draw_texture_rect(g.fog.mini_tex, Rect2(0, 0, w, h), false)
+		var sx: float = w / Data.MAP_PX
+		var sy: float = h / Data.MAP_PX
+		for b in g.world.buildings:
+			if not b.alive:
+				continue
+			var cc: Vector2i = Vector2i(b.cx + int(b.w / 2), b.cy + int(b.h / 2))
+			if b.team == 1 and not g.fog.explored_at(0, cc):
+				continue
+			if b.team < 0 and not g.fog.explored_at(0, cc):
+				continue
+			var col: Color = Data.TEAM_COLORS[b.team] if b.team >= 0 else Color(0.62, 0.62, 0.58)
+			draw_rect(Rect2(b.position.x * sx - 3.0, b.position.y * sy - 3.0, 6.0, 6.0), col.darkened(0.1))
+		for u in g.units:
+			if not u.alive:
+				continue
+			if u.team == 1 and not g.unit_visible_to(u, 0):
+				continue
+			var col2: Color = Color(0.5, 0.92, 1.0) if u.team == 0 else Color(1.0, 0.45, 0.35)
+			draw_rect(Rect2(u.position.x * sx - 1.5, u.position.y * sy - 1.5, 3.0, 3.0), col2)
+		var vs: Vector2 = hud.get_viewport().get_visible_rect().size
+		var half: Vector2 = vs * 0.5 / g.cam_zoom
+		var cr := Rect2((g.cam_target.x - half.x) * sx, (g.cam_target.y - half.y) * sy, half.x * 2.0 * sx, half.y * 2.0 * sy)
+		draw_rect(cr, Color(1, 1, 1, 0.8), false, 1.2)
+		draw_rect(Rect2(0, 0, w, h), Color(0.42, 0.62, 0.78, 0.55), false, 1.0)
+
+	func _gui_input(event: InputEvent) -> void:
+		if event is InputEventMouseButton:
+			if event.button_index == MOUSE_BUTTON_LEFT and event.pressed:
+				hud._minimap_jump(event.position)
+		elif event is InputEventMouseMotion:
+			if (event.button_mask & MOUSE_BUTTON_MASK_LEFT) != 0:
+				hud._minimap_jump(event.position)
+
+
+class SelPanel extends Control:
+	var hud = null
+
+	func _draw() -> void:
+		var g = hud.game
+		var f: Font = ThemeDB.fallback_font
+		draw_rect(Rect2(0, 0, size.x, size.y), Color(0.055, 0.075, 0.095, 0.88))
+		if g == null:
+			return
+		if g.sel_bld != null and g.sel_bld.alive:
+			var b = g.sel_bld
+			var tex: Texture2D = Art.building_tex(b.kind, b.team)
+			var ts: float = maxf(float(b.w), float(b.h)) * 32.0
+			var sc: float = 64.0 / ts
+			var iw: float = float(b.w) * 32.0 * sc
+			var ih: float = float(b.h) * 32.0 * sc
+			draw_texture_rect(tex, Rect2(12.0 + (64.0 - iw) * 0.5, 10.0 + (64.0 - ih) * 0.5, iw, ih), false)
+			var col: Color = Data.TEAM_COLORS[b.team] if b.team >= 0 else Color(0.75, 0.75, 0.7)
+			draw_string(f, Vector2(88, 26), str(b.display_name()), HORIZONTAL_ALIGNMENT_LEFT, -1, 15, col)
+			draw_string(f, Vector2(88, 46), "HP %d / %d" % [int(b.hp), int(b.max_hp)], HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color(0.85, 0.88, 0.9))
+			var y2: float = 64.0
+			if b.cap_fuel > 0.0:
+				draw_string(f, Vector2(88, y2), "Fuel stock %d / %d" % [int(b.stock_fuel), int(b.cap_fuel)], HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(1.0, 0.8, 0.45))
+				y2 += 17.0
+			if b.cap_ammo > 0.0:
+				draw_string(f, Vector2(88, y2), "Ammo stock %d / %d" % [int(b.stock_ammo), int(b.cap_ammo)], HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(0.6, 0.85, 1.0))
+				y2 += 17.0
+			if b.kind == "depot":
+				draw_string(f, Vector2(88, y2), "Rail-linked: YES" if b.linked else "No rail link (trucks or rail)", HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(0.7, 0.95, 0.7) if b.linked else Color(0.85, 0.75, 0.6))
+				y2 += 17.0
+			if b.source:
+				draw_string(f, Vector2(200, 26), "SUPPLY SOURCE", HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(0.55, 0.95, 0.7))
+			if b.garrison.size() > 0:
+				draw_string(f, Vector2(200, 44), "Garrison: %d" % b.garrison.size(), HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(0.8, 0.9, 1.0))
+			return
+		if g.sel.is_empty():
+			draw_string(f, Vector2(12, 32), "Drag to select units", HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color(0.6, 0.68, 0.75))
+			draw_string(f, Vector2(12, 54), "Right-click: move / attack · truck + own depot: supply route", HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color(0.45, 0.52, 0.58))
+			draw_string(f, Vector2(12, 74), "A attack-move · H hold · S stop · B build · 1-9 groups", HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color(0.45, 0.52, 0.58))
+			return
+		var x: float = 8.0
+		var count: int = 0
+		var n_show: int = mini(g.sel.size(), 8)
+		var cw: float = clampf((size.x - 16.0 - float(n_show - 1) * 4.0) / float(maxi(n_show, 1)), 46.0, 96.0)
+		for u in g.sel:
+			if count >= 8:
+				break
+			var card := Rect2(x, 6.0, cw, size.y - 12.0)
+			draw_rect(card, Color(0.1, 0.13, 0.16, 0.92))
+			draw_rect(card, Color(0.26, 0.42, 0.52, 0.8), false, 1.0)
+			var tex2: Texture2D = Art.unit_tex(u.kind, u.team)
+			var tw: float = float(tex2.get_width())
+			var th: float = float(tex2.get_height())
+			var k: float = minf(36.0 / tw, 30.0 / th)
+			draw_texture_rect(tex2, Rect2(x + cw * 0.5 - tw * k * 0.5, 22.0 - th * k * 0.5, tw * k, th * k), false)
+			var nm: String = str(u.def.get("name", u.kind))
+			var maxc: int = int(cw / 6.5)
+			if nm.length() > maxc:
+				nm = nm.substr(0, maxi(maxc - 1, 2)) + "."
+			draw_string(f, Vector2(x + 3.0, 42.0), nm, HORIZONTAL_ALIGNMENT_LEFT, -1, 9, Color(0.8, 0.86, 0.92))
+			var bw: float = cw - 8.0
+			draw_rect(Rect2(x + 4.0, 48.0, bw, 5.0), Color(0.02, 0.03, 0.04, 0.9))
+			draw_rect(Rect2(x + 4.0, 48.0, bw * clampf(u.hp / u.max_hp, 0.0, 1.0), 5.0), Color(0.35, 0.88, 0.45))
+			var by: float = 56.0
+			if u.max_fuel > 0.0:
+				draw_rect(Rect2(x + 4.0, by, bw, 4.0), Color(0.02, 0.03, 0.04, 0.9))
+				draw_rect(Rect2(x + 4.0, by, bw * clampf(u.fuel / u.max_fuel, 0.0, 1.0), 4.0), Color(1.0, 0.8, 0.3))
+				by += 6.0
+			if u.max_ammo > 0.0:
+				draw_rect(Rect2(x + 4.0, by, bw, 4.0), Color(0.02, 0.03, 0.04, 0.9))
+				draw_rect(Rect2(x + 4.0, by, bw * clampf(u.ammo / u.max_ammo, 0.0, 1.0), 4.0), Color(0.55, 0.85, 1.0))
+				by += 6.0
+			if u.max_battery > 0.0:
+				draw_rect(Rect2(x + 4.0, by, bw, 4.0), Color(0.02, 0.03, 0.04, 0.9))
+				draw_rect(Rect2(x + 4.0, by, bw * clampf(u.battery / u.max_battery, 0.0, 1.0), 4.0), Color(0.85, 0.95, 0.4))
+				by += 6.0
+			if u.kind == "truck" and u.route_target != null:
+				draw_string(f, Vector2(x + 3.0, by + 10.0), "ROUTE", HORIZONTAL_ALIGNMENT_LEFT, -1, 9, Color(0.5, 0.95, 0.7))
+			x += cw + 4.0
+			count += 1
+		if g.sel.size() > 8:
+			draw_string(f, Vector2(x + 2.0, 36.0), "+%d" % (g.sel.size() - 8), HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color(0.8, 0.86, 0.92))
+
+
+func setup(g) -> void:
+	game = g
+	layer = 10
+	terrain_tex = Art.minimap_tex(game.world)
+	_buildRoot()
+	_buildTopBar()
+	_buildBottomBar()
+	_buildBuildPanel()
+	_buildToasts()
+	_buildMenu()
+	_buildEnd()
+	_buildPause()
+
+
+func _flat(c: Color, border: Color = Color(1, 1, 1, 0.08), r: int = 6) -> StyleBoxFlat:
+	var s := StyleBoxFlat.new()
+	s.bg_color = c
+	s.set_corner_radius_all(r)
+	s.set_border_width_all(1)
+	s.border_color = border
+	s.content_margin_left = 6.0
+	s.content_margin_right = 6.0
+	s.content_margin_top = 4.0
+	s.content_margin_bottom = 4.0
+	return s
+
+
+func _style_btn(b: Button, accent: Color = Color(0.25, 0.5, 0.65)) -> void:
+	b.add_theme_stylebox_override("normal", _flat(Color(0.09, 0.12, 0.15, 0.95), Color(1, 1, 1, 0.1)))
+	b.add_theme_stylebox_override("hover", _flat(Color(0.14, 0.2, 0.25, 0.98), accent))
+	b.add_theme_stylebox_override("pressed", _flat(Color(0.16, 0.28, 0.36, 1.0), accent))
+	b.add_theme_stylebox_override("disabled", _flat(Color(0.07, 0.08, 0.09, 0.75), Color(1, 1, 1, 0.04)))
+	b.add_theme_stylebox_override("focus", _flat(Color(0, 0, 0, 0), Color(0, 0, 0, 0)))
+	b.add_theme_color_override("font_color", Color(0.88, 0.92, 0.95))
+	b.add_theme_color_override("font_hover_color", Color(1, 1, 1))
+	b.add_theme_color_override("font_disabled_color", Color(0.57, 0.62, 0.67))
+	b.add_theme_font_size_override("font_size", 13)
+
+
+func _lbl(text: String, size: int, col: Color) -> Label:
+	var l := Label.new()
+	l.text = text
+	l.add_theme_font_size_override("font_size", size)
+	l.add_theme_color_override("font_color", col)
+	return l
+
+
+func _buildRoot() -> void:
+	_root = Control.new()
+	_root.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_root.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(_root)
+
+
+func _buildTopBar() -> void:
+	top_bar = ColorRect.new()
+	top_bar.color = Color(0.05, 0.065, 0.08, 0.97)
+	top_bar.anchor_right = 1.0
+	top_bar.offset_bottom = 40.0
+	top_bar.mouse_filter = Control.MOUSE_FILTER_STOP
+	_root.add_child(top_bar)
+	var box := HBoxContainer.new()
+	box.set_anchors_preset(Control.PRESET_FULL_RECT)
+	box.offset_left = 12.0
+	box.offset_right = -12.0
+	box.offset_top = 4.0
+	box.offset_bottom = -4.0
+	box.add_theme_constant_override("separation", 14)
+	top_bar.add_child(box)
+	var title := _lbl("TRENCHLINE", 17, Color(0.45, 0.85, 1.0))
+	box.add_child(title)
+	var sp := Control.new()
+	sp.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	box.add_child(sp)
+	lbl_fuel = _lbl("FUEL 0", 14, Color(1.0, 0.8, 0.4))
+	lbl_ammo = _lbl("AMMO 0", 14, Color(0.6, 0.85, 1.0))
+	lbl_men = _lbl("MEN 0", 14, Color(0.65, 0.95, 0.7))
+	lbl_vp = _lbl("VP 0:0", 14, Color(0.95, 0.78, 1.0))
+	lbl_cap = _lbl("0/60", 13, Color(0.75, 0.8, 0.85))
+	lbl_time = _lbl("00:00", 14, Color(0.85, 0.9, 0.95))
+	box.add_child(lbl_fuel)
+	box.add_child(lbl_ammo)
+	box.add_child(lbl_men)
+	box.add_child(lbl_vp)
+	box.add_child(lbl_cap)
+	box.add_child(lbl_time)
+	btn_pause = Button.new()
+	btn_pause.text = "PAUSE"
+	_style_btn(btn_pause)
+	btn_pause.custom_minimum_size = Vector2(78, 30)
+	btn_pause.focus_mode = Control.FOCUS_NONE
+	btn_pause.pressed.connect(_on_pause)
+	box.add_child(btn_pause)
+
+
+func _buildBottomBar() -> void:
+	bottom_bar = ColorRect.new()
+	bottom_bar.color = Color(0.05, 0.065, 0.08, 0.97)
+	bottom_bar.anchor_top = 1.0
+	bottom_bar.anchor_right = 1.0
+	bottom_bar.anchor_bottom = 1.0
+	bottom_bar.offset_top = -118.0
+	bottom_bar.mouse_filter = Control.MOUSE_FILTER_STOP
+	_root.add_child(bottom_bar)
+
+	sel_panel = SelPanel.new()
+	sel_panel.hud = self
+	sel_panel.position = Vector2(8, 8)
+	sel_panel.size = Vector2(408, 102)
+	sel_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	bottom_bar.add_child(sel_panel)
+
+	order_bar = HBoxContainer.new()
+	order_bar.position = Vector2(424, 8)
+	order_bar.add_theme_constant_override("separation", 4)
+	bottom_bar.add_child(order_bar)
+	for d in ORDER_DEFS:
+		var id: String = d[0]
+		var b := Button.new()
+		b.text = str(d[1])
+		b.custom_minimum_size = Vector2(53, 54)
+		b.add_theme_font_size_override("font_size", 12)
+		b.focus_mode = Control.FOCUS_NONE
+		_style_btn(b)
+		b.pressed.connect(_on_order_pressed.bind(id))
+		order_bar.add_child(b)
+		order_btns[id] = b
+	lbl_mode = _lbl("", 12, Color(1.0, 0.85, 0.5))
+	lbl_mode.position = Vector2(426, 70)
+	bottom_bar.add_child(lbl_mode)
+
+	btn_build = Button.new()
+	btn_build.text = "BUILD\n(B)"
+	btn_build.anchor_left = 1.0
+	btn_build.anchor_right = 1.0
+	btn_build.offset_left = -286.0
+	btn_build.offset_top = 12.0
+	btn_build.offset_right = -180.0
+	btn_build.offset_bottom = 104.0
+	btn_build.focus_mode = Control.FOCUS_NONE
+	_style_btn(btn_build, Color(0.4, 0.75, 0.9))
+	btn_build.add_theme_font_size_override("font_size", 15)
+	btn_build.pressed.connect(toggle_build)
+	bottom_bar.add_child(btn_build)
+
+	minimap = Minimap.new()
+	minimap.hud = self
+	minimap.anchor_left = 1.0
+	minimap.anchor_top = 1.0
+	minimap.anchor_right = 1.0
+	minimap.anchor_bottom = 1.0
+	minimap.offset_left = -170.0
+	minimap.offset_top = -108.0
+	minimap.offset_right = -10.0
+	minimap.offset_bottom = -10.0
+	minimap.mouse_filter = Control.MOUSE_FILTER_STOP
+	minimap.clip_contents = true
+	bottom_bar.add_child(minimap)
+
+
+func _buildBuildPanel() -> void:
+	build_panel = PanelContainer.new()
+	build_panel.add_theme_stylebox_override("panel", _flat(Color(0.06, 0.08, 0.1, 0.96), Color(0.3, 0.5, 0.62, 0.7), 8))
+	build_panel.anchor_left = 1.0
+	build_panel.anchor_top = 1.0
+	build_panel.anchor_right = 1.0
+	build_panel.anchor_bottom = 1.0
+	build_panel.offset_left = -352.0
+	build_panel.offset_top = -364.0
+	build_panel.offset_right = -8.0
+	build_panel.offset_bottom = -124.0
+	build_panel.visible = false
+	_root.add_child(build_panel)
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 4)
+	build_panel.add_child(v)
+	lbl_queue = _lbl("Production queue: idle", 12, Color(0.8, 0.86, 0.92))
+	v.add_child(lbl_queue)
+	var tabs := HBoxContainer.new()
+	tabs.add_theme_constant_override("separation", 3)
+	v.add_child(tabs)
+	for i in Data.BUILD_TABS.size():
+		var tb := Button.new()
+		tb.text = str(Data.BUILD_TABS[i][0])
+		tb.focus_mode = Control.FOCUS_NONE
+		tb.add_theme_font_size_override("font_size", 11)
+		_style_btn(tb)
+		tb.custom_minimum_size = Vector2(76, 26)
+		tb.pressed.connect(_on_tab.bind(i))
+		tabs.add_child(tb)
+		tab_buttons.append(tb)
+	var grid := GridContainer.new()
+	grid.columns = 2
+	grid.add_theme_constant_override("h_separation", 4)
+	grid.add_theme_constant_override("v_separation", 4)
+	v.add_child(grid)
+	for i in Data.BUILD_TABS.size():
+		for id in Data.BUILD_TABS[i][1]:
+			var b := Button.new()
+			b.focus_mode = Control.FOCUS_NONE
+			b.custom_minimum_size = Vector2(160, 70)
+			b.icon = Art.unit_tex(str(id), 0)
+			b.expand_icon = true
+			b.add_theme_constant_override("icon_max_width", 46)
+			b.alignment = HORIZONTAL_ALIGNMENT_LEFT
+			b.add_theme_font_size_override("font_size", 11)
+			_style_btn(b)
+			b.pressed.connect(_on_build_pressed.bind(str(id)))
+			grid.add_child(b)
+			build_buttons[str(id)] = b
+			build_defs[str(id)] = i
+
+
+func _buildToasts() -> void:
+	toast_box = VBoxContainer.new()
+	toast_box.anchor_left = 0.5
+	toast_box.anchor_right = 0.5
+	toast_box.offset_left = -300.0
+	toast_box.offset_right = 300.0
+	toast_box.offset_top = 48.0
+	toast_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	toast_box.alignment = BoxContainer.ALIGNMENT_BEGIN
+	_root.add_child(toast_box)
+
+
+func _buildMenu() -> void:
+	menu_overlay = Control.new()
+	menu_overlay.set_anchors_preset(Control.PRESET_FULL_RECT)
+	menu_overlay.mouse_filter = Control.MOUSE_FILTER_STOP
+	_root.add_child(menu_overlay)
+	var bg := ColorRect.new()
+	bg.color = Color(0.02, 0.03, 0.04, 0.74)
+	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
+	menu_overlay.add_child(bg)
+	var panel := PanelContainer.new()
+	var ps := _flat(Color(0.04, 0.058, 0.075, 0.94), Color(0.3, 0.55, 0.7, 0.55), 14)
+	ps.content_margin_left = 34.0
+	ps.content_margin_right = 34.0
+	ps.content_margin_top = 24.0
+	ps.content_margin_bottom = 22.0
+	panel.add_theme_stylebox_override("panel", ps)
+	panel.set_anchors_preset(Control.PRESET_CENTER)
+	panel.offset_left = -455.0
+	panel.offset_right = 455.0
+	panel.offset_top = -256.0
+	panel.offset_bottom = 256.0
+	menu_overlay.add_child(panel)
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 10)
+	panel.add_child(v)
+	var head := HBoxContainer.new()
+	v.add_child(head)
+	var t := _lbl("TRENCHLINE", 44, Color(0.5, 0.86, 1.0))
+	head.add_child(t)
+	var sp := Control.new()
+	sp.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	head.add_child(sp)
+	var ver := _lbl("v0.1.0 · Godot 4.7 · Web", 12, Color(0.45, 0.52, 0.58))
+	ver.size_flags_vertical = Control.SIZE_SHRINK_END
+	head.add_child(ver)
+	var sub := _lbl("Modern Warfare RTS — Supply Lines · Trenches · Steel", 16, Color(0.78, 0.85, 0.9))
+	v.add_child(sub)
+	var line := ColorRect.new()
+	line.color = Color(0.3, 0.55, 0.7, 0.35)
+	line.custom_minimum_size = Vector2(0, 2)
+	v.add_child(line)
+	var cols := HBoxContainer.new()
+	cols.add_theme_constant_override("separation", 28)
+	v.add_child(cols)
+	var left := VBoxContainer.new()
+	left.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	left.add_theme_constant_override("separation", 4)
+	cols.add_child(left)
+	left.add_child(_lbl("OBJECTIVE", 14, Color(1.0, 0.82, 0.45)))
+	var lt := _lbl("You command the NATO battlegroup on a 192×192 map against the OPFOR.\nWIN: own the most ground for long enough to reach 100 victory points,\nor destroy / capture the enemy HQ. Hold the towns (ALDENHOF, STEINBACH)\nand the oil derricks, ammo plants and rail stations to earn points.\n\n• Vehicles burn fuel, artillery eats shells — depots keep them in the\nfight. Trucks shuttle to forward depots; rail-linked depots refill\nstraight from the pool. Cut the supply lines and the front collapses.\n• Snipers are concealed until they fire or someone closes in; from a\nhill their reach and vision grow. Forests hide troops from drones\nand from distant eyes. AT teams ambush the same way.\n• Towns are house-to-house fighting: buildings block sight and shell\nfire, garrisoned infantry dominates, vehicles crawl through rubble.\n• Engineers dig trench lines, build bridges/depots/bunkers, lay rail\n— and demolish bridges to cut crossings.\n• Shells need a spotter (any unit or recon drone). FPV drones strike\nvehicles one-way. AA shoots drones; recon drones detect hidden troops.", 12, Color(0.74, 0.81, 0.87))
+	left.add_child(lt)
+	var right := VBoxContainer.new()
+	right.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	right.add_theme_constant_override("separation", 4)
+	cols.add_child(right)
+	right.add_child(_lbl("CONTROLS", 14, Color(1.0, 0.82, 0.45)))
+	var rt := _lbl("DESKTOP\nWASD / edge — pan · wheel — zoom\nLeft-drag — box select · right-click — order\nA attack-move · H hold · S stop · B build menu\nT trench · R rail · G bridge · X demolish\nD depot · K bunker · Ctrl+1–9 group · 1–9 recall\nSpace pause · Esc cancel\n\nTOUCH\ndrag — box select, tap — select\nTwo fingers — pan · pinch — zoom\nMode buttons in the bottom bar, then tap the map\nTap the minimap to jump\n\nTIPS\nRight-click own depot with a truck = supply route\nRight-click ground with artillery = fire mission\nSelect infantry, right-click a house = garrison", 12, Color(0.74, 0.81, 0.87))
+	right.add_child(rt)
+	var gap := Control.new()
+	gap.custom_minimum_size = Vector2(0, 4)
+	v.add_child(gap)
+	var b := Button.new()
+	b.text = "DEPLOY"
+	b.custom_minimum_size = Vector2(300, 56)
+	b.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	b.focus_mode = Control.FOCUS_NONE
+	b.add_theme_font_size_override("font_size", 22)
+	_style_btn(b, Color(0.4, 0.8, 0.95))
+	b.pressed.connect(_on_deploy)
+	v.add_child(b)
+
+
+func _buildEnd() -> void:
+	end_overlay = Control.new()
+	end_overlay.set_anchors_preset(Control.PRESET_FULL_RECT)
+	end_overlay.mouse_filter = Control.MOUSE_FILTER_STOP
+	end_overlay.visible = false
+	_root.add_child(end_overlay)
+	var bg := ColorRect.new()
+	bg.color = Color(0.02, 0.03, 0.04, 0.82)
+	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
+	end_overlay.add_child(bg)
+	var v := VBoxContainer.new()
+	v.set_anchors_preset(Control.PRESET_CENTER)
+	v.offset_left = -320.0
+	v.offset_right = 320.0
+	v.offset_top = -170.0
+	v.offset_bottom = 170.0
+	v.alignment = BoxContainer.ALIGNMENT_CENTER
+	v.add_theme_constant_override("separation", 12)
+	end_overlay.add_child(v)
+	lbl_end_title = _lbl("VICTORY", 58, Color(0.55, 0.95, 0.65))
+	lbl_end_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	v.add_child(lbl_end_title)
+	lbl_end_stats = _lbl("", 16, Color(0.85, 0.9, 0.95))
+	lbl_end_stats.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	v.add_child(lbl_end_stats)
+	var b := Button.new()
+	b.text = "DEPLOY AGAIN"
+	b.custom_minimum_size = Vector2(240, 52)
+	b.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	b.focus_mode = Control.FOCUS_NONE
+	b.add_theme_font_size_override("font_size", 18)
+	_style_btn(b, Color(0.4, 0.8, 0.95))
+	b.pressed.connect(_on_deploy_again)
+	v.add_child(b)
+
+
+func _buildPause() -> void:
+	pause_lbl = _lbl("PAUSED  —  SPACE to resume", 30, Color(1, 1, 1, 0.9))
+	pause_lbl.set_anchors_preset(Control.PRESET_CENTER)
+	pause_lbl.offset_left = -260.0
+	pause_lbl.offset_right = 260.0
+	pause_lbl.offset_top = -40.0
+	pause_lbl.offset_bottom = 20.0
+	pause_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	pause_lbl.add_theme_constant_override("outline_size", 6)
+	pause_lbl.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.9))
+	pause_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	pause_lbl.visible = false
+	_root.add_child(pause_lbl)
+
+
+# ============================================================ callbacks
+
+func _on_pause() -> void:
+	if game != null and game.state == "play":
+		game.paused = not game.paused
+		game.audio.play("click", Vector2.ZERO, -8.0)
+
+
+func _on_deploy() -> void:
+	if game != null:
+		game.audio.play("order", Vector2.ZERO, -4.0)
+		game.start_game()
+
+
+func _on_deploy_again() -> void:
+	if game != null:
+		game.restart()
+
+
+func _on_order_pressed(id: String) -> void:
+	if game == null or game.state != "play":
+		return
+	match id:
+		"stop":
+			game.order_selected_stop()
+		"hold":
+			game.order_selected_hold()
+		_:
+			if game.mode == id:
+				game.set_mode("")
+			else:
+				game.set_mode(id)
+
+
+func _on_tab(i: int) -> void:
+	_tab = i
+	_refresh_tabs()
+
+
+func _on_build_pressed(id: String) -> void:
+	if game != null:
+		game.queue_build(0, id)
+
+
+func _minimap_jump(local_pos: Vector2) -> void:
+	if game == null or minimap == null:
+		return
+	var w: float = minimap.size.x
+	var h: float = minimap.size.y
+	var wp := Vector2(local_pos.x / w * Data.MAP_PX, local_pos.y / h * Data.MAP_PX)
+	game.jump_camera(wp)
+
+
+func toggle_build() -> void:
+	build_open = not build_open
+	build_panel.visible = build_open
+	if build_open:
+		_refresh_tabs()
+	game.audio.play("click", Vector2.ZERO, -8.0)
+
+
+func toast(text: String, col: Color = Color(1, 1, 1)) -> void:
+	var l := _lbl(text, 15, col)
+	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	l.add_theme_constant_override("outline_size", 5)
+	l.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.88))
+	toast_box.add_child(l)
+	toasts.append({"lbl": l, "t": 4.5})
+	while toasts.size() > 5:
+		var old = toasts.pop_front()
+		if is_instance_valid(old["lbl"]):
+			old["lbl"].queue_free()
+
+
+func _refresh_tabs() -> void:
+	for i in tab_buttons.size():
+		var b: Button = tab_buttons[i]
+		b.add_theme_color_override("font_color", Color(1, 0.9, 0.55) if i == _tab else Color(0.75, 0.8, 0.86))
+	for id in build_buttons.keys():
+		build_buttons[id].visible = int(build_defs[id]) == _tab
+
+
+func _refresh_build_buttons() -> void:
+	var pool: Dictionary = game.pools[0]
+	var q: Array = game.prod_queue[0]
+	var count: int = 0
+	for u in game.units:
+		if u.alive and u.team == 0:
+			count += 1
+	var at_cap: bool = count + q.size() >= Data.UNIT_CAP
+	for id in build_buttons.keys():
+		var b: Button = build_buttons[id]
+		var def: Dictionary = Data.UNITS[id]
+		var cost: Dictionary = def["cost"]
+		var ok: bool = Data.pool_ok(pool, cost) and not at_cap
+		b.disabled = not ok
+		b.text = "%s\n%s · %ds" % [str(def["name"]), Data.cost_text(str(id)), int(def["time"])]
+	if q.is_empty():
+		lbl_queue.text = "Production queue: idle  (%d/%d units)" % [count, Data.UNIT_CAP]
+	else:
+		var first: String = str(q[0])
+		var frac: float = clampf(float(game.prod_timer[0]) / maxf(float(Data.UNITS[first]["time"]), 0.01), 0.0, 1.0)
+		var bars: String = ""
+		var n: int = int(frac * 10.0)
+		for i in 10:
+			bars += "█" if i < n else "░"
+		lbl_queue.text = "%s %s  +%d queued  (%d/%d)" % [str(Data.UNITS[first]["name"]), bars, q.size() - 1, count, Data.UNIT_CAP]
+
+
+func _refresh_order_buttons() -> void:
+	var has_sel: bool = game.sel.size() > 0
+	var has_eng: bool = false
+	var has_inf: bool = false
+	var has_arty: bool = false
+	for u in game.sel:
+		if not u.alive:
+			continue
+		if u.kind == "engineer":
+			has_eng = true
+		if u.role == "inf":
+			has_inf = true
+		if u.has_arty_weapon():
+			has_arty = true
+	for id in order_btns.keys():
+		var b: Button = order_btns[id]
+		var en: bool = has_sel
+		match id:
+			"trench":
+				en = has_inf
+			"rail", "bridge", "depot", "bunker", "demolish":
+				en = has_eng
+			_:
+				pass
+		b.disabled = not en
+		var active: bool = game.mode == id
+		var base_col: Color = Color(0.88, 0.92, 0.95)
+		if id in ["trench", "rail", "bridge", "depot", "bunker", "demolish"]:
+			base_col = Color(0.96, 0.86, 0.6)
+		b.add_theme_color_override("font_color", Color(1.0, 0.85, 0.4) if active else base_col)
+		b.add_theme_stylebox_override("normal", _flat(Color(0.16, 0.26, 0.33, 1.0) if active else Color(0.09, 0.12, 0.15, 0.95), Color(1.0, 0.85, 0.4, 0.9) if active else Color(1, 1, 1, 0.1)))
+
+
+# ============================================================ per-frame update
+
+func _process(delta: float) -> void:
+	if game == null:
+		return
+	_t += delta
+	if _last_state != game.state:
+		_last_state = game.state
+		_on_state_changed()
+	var playing: bool = game.state == "play"
+	top_bar.visible = playing
+	bottom_bar.visible = playing
+	menu_overlay.visible = game.state == "menu"
+	end_overlay.visible = game.state == "end"
+	pause_lbl.visible = playing and game.paused
+	if build_panel.visible != (build_open and playing):
+		build_panel.visible = build_open and playing
+	# toasts
+	var i: int = toasts.size() - 1
+	while i >= 0:
+		toasts[i]["t"] = float(toasts[i]["t"]) - delta
+		var l: Label = toasts[i]["lbl"]
+		if is_instance_valid(l):
+			l.modulate.a = clampf(float(toasts[i]["t"]) / 0.9, 0.0, 1.0)
+		if float(toasts[i]["t"]) <= 0.0:
+			if is_instance_valid(l):
+				l.queue_free()
+			toasts.remove_at(i)
+		i -= 1
+	if not playing:
+		return
+	if _t >= 0.2:
+		_t = 0.0
+		_refresh_top()
+		_refresh_build_buttons()
+		_refresh_order_buttons()
+		lbl_mode.text = _mode_text()
+	sel_panel.queue_redraw()
+	minimap.queue_redraw()
+
+
+func _mode_text() -> String:
+	if game.mode == "":
+		return ""
+	match game.mode:
+		"attack_move":
+			return "MODE: ATTACK-MOVE — tap target point (right-click cancels)"
+		"move":
+			return "MODE: MOVE — tap destination"
+		"trench":
+			return "MODE: TRENCH — drag a line across the ground"
+		"rail":
+			return "MODE: RAIL — drag a line to HQ station"
+		"bridge":
+			return "MODE: BRIDGE — drag across water"
+		"demolish":
+			return "MODE: DEMOLISH — drag across a bridge"
+		"depot", "bunker":
+			return "MODE: " + str(Data.BUILDINGS[game.mode]["name"]).to_upper() + " — tap a free spot"
+	return ""
+
+
+func _refresh_top() -> void:
+	var pool: Dictionary = game.pools[0]
+	var rates: Dictionary = {"fuel": 0.0, "ammo": 0.0, "men": 0.0}
+	for b in game.world.buildings:
+		if b.alive and b.team == 0:
+			var inc: Dictionary = b.def.get("income", {})
+			for k in inc.keys():
+				rates[k] = float(rates[k]) + float(inc[k])
+	lbl_fuel.text = "FUEL %d  +%.1f/s" % [int(pool["fuel"]), float(rates["fuel"])]
+	lbl_ammo.text = "AMMO %d  +%.1f/s" % [int(pool["ammo"]), float(rates["ammo"])]
+	lbl_men.text = "MEN %d  +%.1f/s" % [int(pool["men"]), float(rates["men"])]
+	var count: int = 0
+	for u in game.units:
+		if u.alive and u.team == 0:
+			count += 1
+	lbl_cap.text = "UNITS %d/%d" % [count, Data.UNIT_CAP]
+	var oc: Dictionary = game.objective_control()
+	lbl_vp.text = "VP %d:%d  GROUND %d/%d" % [int(float(game.vp[0])), int(float(game.vp[1])), int(oc[0]), int(oc["total"])]
+	var ts: int = int(game.time_s)
+	lbl_time.text = "%02d:%02d" % [int(ts / 60), ts % 60]
+
+
+func _on_state_changed() -> void:
+	if game.state == "end":
+		if game.winner == 0:
+			lbl_end_title.text = "VICTORY"
+			lbl_end_title.add_theme_color_override("font_color", Color(0.55, 0.95, 0.65))
+		else:
+			lbl_end_title.text = "DEFEAT"
+			lbl_end_title.add_theme_color_override("font_color", Color(1.0, 0.45, 0.38))
+		var ts: int = int(game.time_s)
+		lbl_end_stats.text = "Time %02d:%02d   ·   Enemy units destroyed: %d   ·   Units lost: %d   ·   Units built: %d" % [
+			int(ts / 60), ts % 60, int(game.stats["kills"][0]), int(game.stats["lost"][0]), int(game.stats["built"][0])
+			]
+		build_open = false

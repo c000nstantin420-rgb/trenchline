@@ -1,0 +1,1620 @@
+extends Node2D
+## Game.gd — root controller: simulation, combat, logistics, camera, input.
+
+const Data = preload("res://scripts/data.gd")
+const Art = preload("res://scripts/art.gd")
+const WorldScript = preload("res://scripts/world.gd")
+const FogScript = preload("res://scripts/fog.gd")
+const UnitScript = preload("res://scripts/unit.gd")
+const FxScript = preload("res://scripts/fx.gd")
+const AudioScript = preload("res://scripts/audio.gd")
+const AiScript = preload("res://scripts/ai.gd")
+const HudScript = preload("res://scripts/hud.gd")
+
+const SIM_DT := 1.0 / 30.0
+const TS := 32
+
+static var auto_start := false
+
+var world = null
+var fog = null
+var fx = null
+var audio = null
+var hud = null
+var camera: Camera2D = null
+var ai = null
+
+var units: Array = []
+var pools: Array = []
+var prod_queue: Array = [[], []]
+var prod_timer: Array = [0.0, 0.0]
+var projectiles: Array = []
+var arty_shells: Array = []
+
+var state: String = "menu"
+var paused: bool = false
+var manual_sim: bool = false
+var sim_speed: float = 1.0
+var sim_ticks: int = 0
+var time_s: float = 0.0
+var winner: int = -1
+var vp: Array = [0.0, 0.0]
+var _vp_acc: float = 0.0
+var _town_ctl_last: Dictionary = {}
+var stats: Dictionary = {}
+
+# selection & input
+var sel: Array = []
+var sel_bld = null
+var mode: String = ""
+var dragging: bool = false
+var drag_start: Vector2 = Vector2.ZERO
+var drag_now: Vector2 = Vector2.ZERO
+var drag_start_px: Vector2 = Vector2.ZERO
+var line_start: Vector2i = Vector2i(-1, -1)
+var mouse_world: Vector2 = Vector2.ZERO
+var groups: Dictionary = {}
+var cam_target: Vector2 = Vector2.ZERO
+var cam_zoom: float = 1.0
+var _shake: float = 0.0
+var _acc: float = 0.0
+var _supply_acc: float = 0.0
+var _link_acc: float = 0.0
+var _vis_acc: float = 0.0
+var _no_spotter_t: float = 0.0
+var _rng := RandomNumberGenerator.new()
+var _touches: Dictionary = {}
+var _touch_center: Vector2 = Vector2.ZERO
+var _touch_dist: float = 0.0
+var _touch_valid: bool = false
+var _menu_help: bool = false
+
+
+func _ready() -> void:
+	_rng.seed = 555
+	camera = Camera2D.new()
+	camera.limit_left = 0
+	camera.limit_top = 0
+	camera.limit_right = int(Data.MAP_PX)
+	camera.limit_bottom = int(Data.MAP_PX)
+	camera.position_smoothing_enabled = false
+	add_child(camera)
+	camera.make_current()
+
+	world = WorldScript.new()
+	add_child(world)
+	world.build()
+
+	fx = FxScript.new()
+	add_child(fx)
+
+	fog = FogScript.new()
+	world.add_child(fog.rect)
+
+	audio = AudioScript.new()
+	add_child(audio)
+	audio.warm()
+
+	pools = [Data.POOL_START[0].duplicate(), Data.POOL_START[1].duplicate()]
+	stats = {"kills": [0, 0], "built": [0, 0], "lost": [0, 0]}
+	ai = AiScript.new()
+	ai.setup(self, Data.OPFOR)
+
+	hud = HudScript.new()
+	add_child(hud)
+	hud.setup(self)
+
+	var hq = hq_of(Data.NATO)
+	if hq != null:
+		cam_target = hq.position
+	camera.position = cam_target
+
+	if auto_start:
+		auto_start = false
+		start_game()
+
+
+func hq_of(team: int):
+	for b in world.buildings:
+		if b.alive and b.kind == "hq" and b.team == team:
+			return b
+	return null
+
+
+func front_point(team: int) -> Vector2:
+	var hq = hq_of(team)
+	if hq == null:
+		return Vector2(Data.MAP_PX * 0.5, Data.MAP_PX * 0.5)
+	return hq.position.lerp(Vector2(72.0 * TS, 64.0 * TS), 0.6)
+
+
+func start_game() -> void:
+	if state == "play":
+		return
+	state = "play"
+	paused = false
+	time_s = 0.0
+	winner = -1
+	pools = [Data.POOL_START[0].duplicate(), Data.POOL_START[1].duplicate()]
+	vp = [0.0, 0.0]
+	_vp_acc = 0.0
+	for t in 2:
+		prod_queue[t].clear()
+		prod_timer[t] = 0.0
+	var nato_hq = hq_of(Data.NATO)
+	var op_hq = hq_of(Data.OPFOR)
+	if nato_hq != null:
+		_spawn_start(Data.NATO, nato_hq)
+		cam_target = nato_hq.position
+	if op_hq != null:
+		_spawn_start(Data.OPFOR, op_hq)
+	fog.compute(self)
+	notify("Battlegroup deployed — take ground, win the victory points or storm the OPFOR HQ", Color(0.55, 0.9, 1.0))
+
+
+func restart() -> void:
+	auto_start = true
+	get_tree().reload_current_scene()
+
+
+func _spawn_start(team: int, hq) -> void:
+	var dir: Vector2 = (Vector2(Data.MAP_PX * 0.5, Data.MAP_PX * 0.5) - hq.position).normalized()
+	var right: Vector2 = dir.rotated(PI * 0.5)
+	var roster: Array = ["rifle", "rifle", "engineer", "tank", "ifv", "howitzer", "truck"]
+	for i in roster.size():
+		var lateral: float = float((i % 3) - 1) * 74.0
+		var fwd: float = 190.0 + float(i / 3) * 90.0
+		var pos: Vector2 = world.nearest_free_point(hq.position + dir * fwd + right * lateral)
+		spawn_unit(str(roster[i]), team, pos)
+
+
+func spawn_unit(kind: String, team: int, pos: Vector2):
+	var u = UnitScript.new()
+	add_child(u)
+	u.setup(self, kind, team, pos)
+	units.append(u)
+	return u
+
+
+# ============================================================ main loop
+
+func _process(delta: float) -> void:
+	_camera_update(delta)
+	mouse_world = get_global_mouse_position()
+	if state == "play" and not paused and not manual_sim:
+		_acc += delta * sim_speed
+		var steps: int = 0
+		while _acc >= SIM_DT and steps < 4:
+			_acc -= SIM_DT
+			sim_step(SIM_DT)
+			steps += 1
+		if steps == 4:
+			_acc = 0.0
+	elif state == "play" and manual_sim:
+		pass
+	_update_visibility(delta)
+	_update_overlays()
+	# camera shake
+	if _shake > 0.0:
+		_shake = maxf(0.0, _shake - delta * 1.6)
+		camera.offset = Vector2(_rng.randf_range(-1, 1), _rng.randf_range(-1, 1)) * _shake * 14.0
+	else:
+		camera.offset = Vector2.ZERO
+	camera.position = cam_target
+	camera.zoom = Vector2(cam_zoom, cam_zoom)
+
+
+func sim_step(dt: float) -> void:
+	time_s += dt
+	sim_ticks += 1
+	_no_spotter_t = maxf(0.0, _no_spotter_t - dt)
+	for u in units.duplicate():
+		if is_instance_valid(u) and u.alive:
+			u.update(dt)
+	if sim_ticks % 3 == 0:
+		_separate()
+	_update_projectiles(dt)
+	_update_arty(dt)
+	_supply_acc += dt
+	if _supply_acc >= 0.25:
+		var sdt: float = _supply_acc
+		_supply_acc = 0.0
+		_supply_tick(sdt)
+		_capture_tick(sdt)
+	fog.tick(self, dt)
+	_link_acc += dt
+	if _link_acc >= 1.0:
+		_link_acc = 0.0
+		recompute_links()
+	_prod_tick(dt)
+	ai.update(dt)
+	_vp_acc += dt
+	if _vp_acc >= 1.0:
+		var vdt: float = _vp_acc
+		_vp_acc = 0.0
+		_vp_step(vdt)
+	# prune dead selection
+	_clean_sel()
+
+
+func _vp_step(dt: float) -> void:
+	if state != "play":
+		return
+	var oc: Dictionary = objective_control()
+	var total: float = float(oc["total"])
+	if total <= 0.0:
+		return
+	for t in 2:
+		if float(oc[t]) > total * 0.5:
+			var rate: float = 2.0 if float(oc[t]) > total * 0.75 else 1.0
+			vp[t] = minf(Data.VP_WIN, float(vp[t]) + rate * dt)
+	if float(vp[0]) >= Data.VP_WIN and winner < 0:
+		end_game(0)
+	elif float(vp[1]) >= Data.VP_WIN and winner < 0:
+		end_game(1)
+
+
+func objective_control() -> Dictionary:
+	var total: float = 0.0
+	var c0: float = 0.0
+	var c1: float = 0.0
+	for b in world.buildings:
+		if not b.alive:
+			continue
+		if b.kind == "oil" or b.kind == "factory" or b.kind == "station":
+			total += 1.0
+			if b.team == 0:
+				c0 += 1.0
+			elif b.team == 1:
+				c1 += 1.0
+	for t in world.towns:
+		total += 2.0
+		var h0: int = 0
+		var h1: int = 0
+		var n: int = 0
+		for h in t["houses"]:
+			if not is_instance_valid(h) or not h.alive:
+				continue
+			n += 1
+			if h.team == 0:
+				h0 += 1
+			elif h.team == 1:
+				h1 += 1
+		if n > 0:
+			if h0 * 2 > n and h0 > h1:
+				c0 += 2.0
+			elif h1 * 2 > n and h1 > h0:
+				c1 += 2.0
+	return {"total": total, 0: c0, 1: c1}
+
+
+func town_controller(ti: int) -> int:
+	if ti < 0 or ti >= world.towns.size():
+		return -1
+	var t: Dictionary = world.towns[ti]
+	var h0: int = 0
+	var h1: int = 0
+	var n: int = 0
+	for h in t["houses"]:
+		if not is_instance_valid(h) or not h.alive:
+			continue
+		n += 1
+		if h.team == 0:
+			h0 += 1
+		elif h.team == 1:
+			h1 += 1
+	if n <= 0:
+		return -1
+	if h0 * 2 > n and h0 > h1:
+		return 0
+	if h1 * 2 > n and h1 > h0:
+		return 1
+	return -1
+
+
+func unit_visible_to(u, observer_team: int) -> bool:
+	if u == null or not is_instance_valid(u) or not u.alive:
+		return false
+	if u.team == observer_team:
+		return true
+	if u.in_transport != null:
+		return false
+	if u.garrison != null:
+		var gc: Vector2i = world.cell_of(u.garrison.position)
+		return fog.explored_at(observer_team, gc)
+	if not fog.visible_pos(observer_team, u.position):
+		return false
+	var concealed: bool = false
+	var c: Vector2i = world.cell_of(u.position)
+	if bool(u.def.get("stealth", false)) and float(u.reveal_t) <= 0.0:
+		concealed = true
+	if world.ground_at(c.x, c.y) == Data.G_FOREST and float(u.reveal_t) <= 0.0:
+		concealed = true
+	if not concealed:
+		return true
+	# detectors: proximity of any observer ground unit, or a recon drone close overhead
+	for e in units:
+		if not e.alive or e.team != observer_team or e.garrison != null or e.in_transport != null:
+			continue
+		var d: float = e.position.distance_to(u.position)
+		if e.kind == "recon" or e.role == "air":
+			if d <= Data.DRONE_FOREST_DETECT and e.role == "air":
+				return true
+			if e.role != "air" and d <= Data.FOREST_SNEAK_SEE:
+				return true
+		elif d <= Data.FOREST_SNEAK_SEE:
+			return true
+	return false
+
+
+func _damage_bridges(pos: Vector2, radius: float, dmg: float) -> void:
+	var c0: Vector2i = world.cell_of(pos)
+	var rt: int = int(radius / 32.0) + 1
+	for dy in range(-rt, rt + 1):
+		for dx in range(-rt, rt + 1):
+			var cx: int = c0.x + dx
+			var cy: int = c0.y + dy
+			if world.strct_at(cx, cy) != Data.S_BRIDGE:
+				continue
+			var cd: float = world.tile_center(Vector2i(cx, cy)).distance_to(pos)
+			if cd > radius:
+				continue
+			if world.damage_bridge(cx, cy, dmg * 0.8):
+				_bridge_collapsed(cx, cy)
+
+
+func _bridge_collapsed(cx: int, cy: int) -> void:
+	var cp: Vector2 = world.tile_center(Vector2i(cx, cy))
+	fx.explosion(cp, 58.0, true)
+	audio.play("explode_big", cp, 0.0)
+	fx.smoke(cp, 2.5, 16.0)
+	notify("Bridge destroyed!", Color(1.0, 0.8, 0.5))
+	for u in units.duplicate():
+		if not u.alive or u.garrison != null or u.in_transport != null or u.role == "air":
+			continue
+		if world.cell_of(u.position) == Vector2i(cx, cy):
+			u.take_damage(130.0, 20.0, cp, "blast", self)
+			if u.alive:
+				u.position = world.nearest_free_point(cp + Vector2(0, 70))
+				u.path = PackedVector2Array()
+				u.path_i = 0
+
+
+func _separate() -> void:
+	var n: int = units.size()
+	for i in n:
+		var a = units[i]
+		if not a.alive or a.garrison != null or a.in_transport != null or a.role == "air":
+			continue
+		for j in range(i + 1, n):
+			var b = units[j]
+			if not b.alive or b.garrison != null or b.in_transport != null or b.role == "air":
+				continue
+			var dv: Vector2 = b.position - a.position
+			var min_d: float = (a.radius + b.radius) * 0.9
+			var d2: float = dv.length_squared()
+			if d2 >= min_d * min_d or d2 < 0.0001:
+				continue
+			var d: float = sqrt(d2)
+			var push: float = (min_d - d) * 0.3
+			var nrm: Vector2 = dv / d
+			var pa: Vector2 = a.position - nrm * push
+			var pb: Vector2 = b.position + nrm * push
+			if not world.is_solid_cell(world.cell_of(pa)):
+				a.position = pa
+			if not world.is_solid_cell(world.cell_of(pb)):
+				b.position = pb
+
+
+# ============================================================ economy & supply
+
+func _supply_tick(dt: float) -> void:
+	# income from owned buildings
+	for b in world.buildings:
+		if not b.alive or b.team < 0:
+			continue
+		var inc: Dictionary = b.def.get("income", {})
+		if inc.is_empty():
+			continue
+		var pool: Dictionary = pools[b.team]
+		for k in inc.keys():
+			pool[k] = minf(Data.CAP, float(pool[k]) + float(inc[k]) * dt)
+	# sources refill from their team pool
+	for b in world.buildings:
+		if not b.alive or b.team < 0:
+			continue
+		var is_src: bool = b.source or (b.kind == "depot" and b.linked)
+		if not is_src:
+			continue
+		var pool2: Dictionary = pools[b.team]
+		var rate: float = Data.DEPOT_FILL_RATE * dt
+		if b.cap_fuel > 0.0 and b.stock_fuel < b.cap_fuel:
+			var add_f: float = minf(minf(b.cap_fuel - b.stock_fuel, rate), float(pool2["fuel"]))
+			b.stock_fuel += add_f
+			pool2["fuel"] = float(pool2["fuel"]) - add_f
+		if b.cap_ammo > 0.0 and b.stock_ammo < b.cap_ammo:
+			var add_a: float = minf(minf(b.cap_ammo - b.stock_ammo, rate), float(pool2["ammo"]))
+			b.stock_ammo += add_a
+			pool2["ammo"] = float(pool2["ammo"]) - add_a
+	# units top up from any friendly stocked building nearby
+	for u in units:
+		if not u.alive or u.in_transport != null or u.garrison != null:
+			continue
+		var need_f: float = u.max_fuel - u.fuel
+		var need_a: float = u.max_ammo - u.ammo
+		if need_f < 0.05 and need_a < 0.05:
+			continue
+		var best = null
+		var best_d: float = Data.SUPPLY_RADIUS
+		for b in world.buildings:
+			if not b.alive or b.team != u.team or not b.has_stock():
+				continue
+			if b.cap_fuel + b.cap_ammo <= 0.0:
+				continue
+			var d: float = b.dist_to(u.position)
+			if d < best_d:
+				best_d = d
+				best = b
+		if best != null:
+			var rate2: float = Data.UNIT_RESUPPLY_RATE * dt
+			var gf: float = minf(minf(need_f, best.stock_fuel), rate2)
+			var ga: float = minf(minf(need_a, best.stock_ammo), rate2)
+			best.stock_fuel -= gf
+			u.fuel += gf
+			best.stock_ammo -= ga
+			u.ammo += ga
+			if u.team == 0 and ga > 0.0 and need_a > 1.0 and need_a <= rate2 + 0.05:
+				pass
+	# idle trucks hand out supplies directly
+	for u in units:
+		if u.alive and u.kind == "truck":
+			u.supply_nearby(dt)
+
+
+func recompute_links() -> void:
+	var visited: Dictionary = {}
+	for t in 2:
+		visited.clear()
+		var queue: Array = []
+		for b in world.buildings:
+			if not b.alive or b.team != t:
+				continue
+			if b.kind == "depot":
+				b.linked = false
+			var is_src: bool = b.source
+			if not is_src:
+				continue
+			for y in range(b.cy - 1, b.cy + b.h + 1):
+				for x in range(b.cx - 1, b.cx + b.w + 1):
+					if not world.in_bounds(x, y):
+						continue
+					var in_foot: bool = x >= b.cx and x < b.cx + b.w and y >= b.cy and y < b.cy + b.h
+					if in_foot:
+						continue
+					if world.strct_at(x, y) == Data.S_RAIL:
+						var key: int = y * Data.MAPW + x
+						if not visited.has(key):
+							visited[key] = true
+							queue.append(Vector2i(x, y))
+		var qi: int = 0
+		while qi < queue.size():
+			var c: Vector2i = queue[qi]
+			qi += 1
+			for dv in [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]:
+				var nc := Vector2i(c.x + dv.x, c.y + dv.y)
+				if not world.in_bounds(nc.x, nc.y):
+					continue
+				if world.strct_at(nc.x, nc.y) != Data.S_RAIL:
+					continue
+				var key2: int = nc.y * Data.MAPW + nc.x
+				if visited.has(key2):
+					continue
+				visited[key2] = true
+				queue.append(nc)
+		if visited.is_empty():
+			continue
+		for b in world.buildings:
+			if not b.alive or b.team != t or b.kind != "depot":
+				continue
+			var hit: bool = false
+			for y in range(b.cy - 1, b.cy + b.h + 1):
+				for x in range(b.cx - 1, b.cx + b.w + 1):
+					if not world.in_bounds(x, y):
+						continue
+					var in_foot: bool = x >= b.cx and x < b.cx + b.w and y >= b.cy and y < b.cy + b.h
+					if in_foot:
+						continue
+					if visited.has(y * Data.MAPW + x):
+						hit = true
+			if hit != b.linked:
+				b.linked = hit
+				if b.team == 0:
+					notify(("Rail link established — " if hit else "Rail link lost — ") + b.display_name(), Color(0.7, 0.9, 0.6))
+
+
+func _prod_tick(dt: float) -> void:
+	for t in 2:
+		var q: Array = prod_queue[t]
+		if q.is_empty():
+			continue
+		prod_timer[t] = float(prod_timer[t]) + dt
+		var id: String = str(q[0])
+		if float(prod_timer[t]) >= float(Data.UNITS[id]["time"]):
+			prod_timer[t] = 0.0
+			q.pop_front()
+			if q.is_empty():
+				prod_timer[t] = 0.0
+			var hq = hq_of(t)
+			var pos: Vector2 = Vector2(Data.MAP_PX * 0.5, Data.MAP_PX * 0.5)
+			if hq != null:
+				var dir: Vector2 = (Vector2(Data.MAP_PX * 0.5, Data.MAP_PX * 0.5) - hq.position).normalized()
+				pos = world.nearest_free_point(hq.position + dir * float(_rng.randf_range(150.0, 230.0)) + dir.rotated(PI * 0.5) * float(_rng.randf_range(-90.0, 90.0)))
+			var u = spawn_unit(id, t, pos)
+			stats["built"][t] += 1
+			if t == 0:
+				notify(str(Data.UNITS[id]["name"]) + " ready", Color(0.6, 0.9, 1.0))
+				audio.play("capture", Vector2.ZERO, -6.0)
+				if u.kind in ["rifle", "tank", "ifv", "engineer"]:
+					u.order_move(world.nearest_free_point(pos + (Vector2(Data.MAP_PX * 0.5, Data.MAP_PX * 0.5) - hq.position).normalized() * 120.0))
+
+
+func queue_build(team: int, id: String, silent: bool = false) -> bool:
+	if state != "play":
+		return false
+	if not Data.UNITS.has(id):
+		return false
+	var q: Array = prod_queue[team]
+	var count: int = 0
+	for u in units:
+		if u.alive and u.team == team:
+			count += 1
+	if count + q.size() >= Data.UNIT_CAP:
+		if not silent and team == 0:
+			notify("Unit cap reached (%d)" % Data.UNIT_CAP, Color(1, 0.75, 0.4))
+		return false
+	var pool: Dictionary = pools[team]
+	var cost: Dictionary = Data.UNITS[id]["cost"]
+	if not Data.pool_ok(pool, cost):
+		if not silent and team == 0:
+			notify("Not enough resources for " + str(Data.UNITS[id]["name"]), Color(1, 0.6, 0.4))
+			audio.play("alarm", Vector2.ZERO, -10.0)
+		return false
+	Data.pool_pay(pool, cost)
+	q.append(id)
+	if team == 0:
+		audio.play("click", Vector2.ZERO, -6.0)
+	return true
+
+
+func prod_progress(team: int) -> Array:
+	var out: Array = []
+	var q: Array = prod_queue[team]
+	if q.is_empty():
+		return out
+	var first: String = str(q[0])
+	var total: float = float(Data.UNITS[first]["time"])
+	out.append({"id": first, "frac": clampf(float(prod_timer[team]) / maxf(total, 0.01), 0.0, 1.0)})
+	for i in range(1, q.size()):
+		out.append({"id": str(q[i]), "frac": 0.0})
+	return out
+
+
+func charge_job(team: int, job: String, bkind: String) -> bool:
+	var pool: Dictionary = pools[team]
+	if job == "build":
+		var bdef: Dictionary = Data.BUILDINGS.get(bkind, {})
+		var cost: Dictionary = bdef.get("cost", {})
+		if not Data.pool_ok(pool, cost):
+			return false
+		Data.pool_pay(pool, cost)
+		return true
+	var jd: Dictionary = Data.ENG_JOBS.get(job, {})
+	var ammo_cost: float = float(jd.get("ammo", 0.0))
+	if ammo_cost > 0.0:
+		if float(pool["ammo"]) < ammo_cost:
+			return false
+		pool["ammo"] = float(pool["ammo"]) - ammo_cost
+	return true
+
+
+func work_cell_ok(job: String, c: Vector2i) -> bool:
+	if not world.in_bounds(c.x, c.y):
+		return false
+	if world.building_at(c) != null:
+		return false
+	var g: int = world.ground_at(c.x, c.y)
+	var s: int = world.strct_at(c.x, c.y)
+	match job:
+		"trench", "rail":
+			return s == Data.S_NONE and g != Data.G_WATER
+		"bridge":
+			return g == Data.G_WATER and s != Data.S_BRIDGE
+		"demolish":
+			return s == Data.S_BRIDGE
+	return false
+
+
+func finish_work(u, job: String, c: Vector2i) -> void:
+	var ok: bool = false
+	match job:
+		"trench":
+			ok = world.set_trench(c.x, c.y)
+			if ok:
+				fx.smoke(world.tile_center(c), 0.8, 6.0, Color(0.42, 0.36, 0.26, 0.5))
+		"rail":
+			ok = world.set_rail(c.x, c.y)
+		"bridge":
+			ok = world.set_bridge(c.x, c.y)
+		"demolish":
+			if world.collapse_bridge(c.x, c.y):
+				_bridge_collapsed(c.x, c.y)
+			return
+	if ok and job != "trench":
+		audio.play("build", world.tile_center(c), -4.0)
+
+
+func finish_build(u, bkind: String, c: Vector2i) -> void:
+	if not world.can_place(bkind, c.x, c.y):
+		notify("No space to build " + str(Data.BUILDINGS.get(bkind, {}).get("name", bkind)), Color(1, 0.6, 0.4))
+		return
+	var b = world.add_building(bkind, c.x, c.y, u.team)
+	audio.play("build", b.position, 0.0)
+	fx.smoke(b.position, 1.2, 14.0)
+	if u.team == 0:
+		notify(str(b.display_name()) + " built", Color(0.7, 0.95, 0.7))
+	recompute_links()
+
+
+# ============================================================ combat
+
+func _target_point(t) -> Vector2:
+	return t.position
+
+
+func fire_bullet(src, t, w: Dictionary, _i: int) -> void:
+	if t == null or not is_instance_valid(t) or not t.alive:
+		return
+	var from: Vector2 = src.position + Vector2.from_angle(src.turret_a if src.has_turret else src.heading) * (src.radius * 0.9)
+	var to: Vector2 = _target_point(t)
+	var dist: float = from.distance_to(to)
+	var falloff: float = clampf(1.35 - dist / maxf(float(w.get("range", 200.0)), 1.0), 0.45, 1.0)
+	var dmg: float = float(w.get("dmg", 5.0)) * falloff
+	if src.role == "inf":
+		var sc: Vector2i = src.cell()
+		if world.ground_at(sc.x, sc.y) == Data.G_TOWN:
+			dmg *= Data.TOWN_INF_DMG
+	var hit: Vector2 = to + Vector2(_rng.randf_range(-6, 6), _rng.randf_range(-6, 6))
+	if randf() < 0.7:
+		fx.tracer(from, hit, Color(1.0, 0.88, 0.5), 1.5)
+	if randf() < 0.35:
+		fx.tracer(from, hit.lerp(from, 0.35), Color(1.0, 0.78, 0.4), 1.2)
+	t.take_damage(dmg, float(w.get("ap", 1.0)), src.position, "direct", self)
+	var kind: String = src.kind
+	if kind in ["ifv", "aa", "tank"]:
+		audio.play("mg", from, -12.0, _rng.randf_range(0.92, 1.08))
+	else:
+		audio.play("rifle", from, -10.0, _rng.randf_range(0.9, 1.12))
+
+
+func fire_shell(src, t, w: Dictionary) -> void:
+	if t == null or not is_instance_valid(t):
+		return
+	var from: Vector2 = src.position + Vector2.from_angle(src.turret_a if src.has_turret else src.heading) * (src.radius * 1.1)
+	projectiles.append({
+		"pos": from, "prev": from, "last_pos": t.position, "target": t,
+		"speed": float(w.get("travel", 600.0)), "dmg": float(w.get("dmg", 60.0)),
+		"ap": float(w.get("ap", 30.0)), "blast": float(w.get("blast", 0.0)),
+		"team": src.team, "src_pos": src.position, "kind": str(w.get("kind", "shell")),
+		"src_kind": src.kind,
+	})
+	if str(w.get("kind", "shell")) == "atgm":
+		audio.play("missile", from, -4.0, _rng.randf_range(0.95, 1.06))
+	else:
+		audio.play("cannon", from, -3.0, _rng.randf_range(0.94, 1.05))
+	fx.smoke(from, 0.5, 6.0, Color(0.7, 0.68, 0.62, 0.5))
+
+
+func fire_arty(src, pos: Vector2, w: Dictionary) -> void:
+	var salvo: int = int(w.get("salvo", 1))
+	var delay: float = float(w.get("salvo_delay", 0.0))
+	var spread: float = float(w.get("salvo_spread", 0.0))
+	var from: Vector2 = src.position
+	var speed: float = float(w.get("travel", 520.0))
+	for n in salvo:
+		var aim: Vector2 = pos
+		if spread > 0.0 or salvo > 1:
+			var ang: float = _rng.randf_range(0.0, TAU)
+			var off: float = _rng.randf_range(0.0, spread)
+			aim += Vector2.from_angle(ang) * off
+		var dur: float = from.distance_to(aim) / speed + 0.2 + float(n) * delay
+		arty_shells.append({
+			"from": from, "to": aim, "t": -float(n) * delay, "dur": dur,
+			"dmg": float(w.get("dmg", 100.0)), "ap": float(w.get("ap", 40.0)),
+			"blast": float(w.get("blast", 80.0)), "team": src.team, "warned": false,
+		})
+		fx.arc(from, aim, dur)
+	audio.play("cannon", from, 2.0, _rng.randf_range(0.9, 1.0))
+
+
+func _update_projectiles(dt: float) -> void:
+	var i: int = projectiles.size() - 1
+	while i >= 0:
+		var p: Dictionary = projectiles[i]
+		var tg = p.get("target", null)
+		var tp: Vector2 = p["last_pos"]
+		if tg != null and is_instance_valid(tg) and tg.alive:
+			tp = tg.position
+			p["last_pos"] = tp
+		var pos: Vector2 = p["pos"]
+		var dv: Vector2 = tp - pos
+		var d: float = dv.length()
+		var step: float = float(p["speed"]) * dt
+		var npos: Vector2 = pos + (dv / maxf(d, 0.001)) * minf(step, d)
+		fx.tracer(p["prev"], npos, Color(1.0, 0.62, 0.25), 2.6)
+		p["prev"] = npos
+		p["pos"] = npos
+		if d <= maxf(step, 13.0):
+			projectiles.remove_at(i)
+			_impact_shell(p)
+		i -= 1
+
+
+func _impact_shell(p: Dictionary) -> void:
+	var pos: Vector2 = p["pos"]
+	var tg = p.get("target", null)
+	var direct: bool = false
+	if tg != null and is_instance_valid(tg) and tg.alive:
+		var r: float = 24.0
+		if tg.get("role") != null:
+			r += tg.radius
+		if tg.position.distance_to(pos) <= r:
+			direct = true
+			var applied: float = tg.take_damage(float(p["dmg"]), float(p["ap"]), p["src_pos"], "direct", self)
+			if applied <= 0.0:
+				fx.ring(pos, 10.0, Color(1, 0.95, 0.8), 0.25)
+				audio.play("mg", pos, -6.0, 1.4)
+			fx.explosion(pos, 26.0, false)
+			audio.play("explode", pos, -6.0)
+	if not direct:
+		if float(p["blast"]) > 0.0:
+			explode(pos, float(p["blast"]), float(p["dmg"]) * 0.5, float(p["ap"]), int(p["team"]), tg if direct else null)
+		else:
+			fx.smoke(pos, 0.7, 6.0, Color(0.45, 0.4, 0.33, 0.55))
+			audio.play("dig", pos, -8.0)
+			world.add_scorch_at(pos)
+	elif float(p["blast"]) > 0.0:
+		explode(pos, float(p["blast"]), float(p["dmg"]) * 0.45, float(p["ap"]), int(p["team"]), tg)
+
+
+func _update_arty(dt: float) -> void:
+	var i: int = arty_shells.size() - 1
+	while i >= 0:
+		var s: Dictionary = arty_shells[i]
+		s["t"] = float(s["t"]) + dt
+		var t: float = float(s["t"])
+		var dur: float = float(s["dur"])
+		if not bool(s["warned"]) and t >= dur - 0.9 and t >= 0.0:
+			s["warned"] = true
+			audio.play("incoming", s["to"], 2.0, _rng.randf_range(0.9, 1.1))
+		if t >= dur:
+			arty_shells.remove_at(i)
+			var aim: Vector2 = s["to"]
+			var team: int = int(s["team"])
+			var spot_ok: bool = fog.visible_pos(team, aim)
+			if not spot_ok:
+				var ang: float = _rng.randf_range(0.0, TAU)
+				aim += Vector2.from_angle(ang) * _rng.randf_range(60.0, 190.0)
+				if team == 0 and _no_spotter_t <= 0.0:
+					_no_spotter_t = 6.0
+					notify("No spotter on target — shell scattered", Color(1.0, 0.8, 0.5))
+			explode(aim, float(s["blast"]), float(s["dmg"]), float(s["ap"]), team, null)
+		i -= 1
+
+
+func kamikaze_explode(u, w: Dictionary) -> void:
+	if not u.alive:
+		return
+	var pos: Vector2 = u.position
+	var dmg: float = float(w.get("dmg", 110.0))
+	var ap: float = float(w.get("ap", 70.0))
+	var blast: float = float(w.get("blast", 55.0))
+	u.die(self)
+	explode(pos, blast, dmg, ap, u.team, null)
+
+
+func kill_unit_by_battery(u) -> void:
+	if not u.alive:
+		return
+	fx.smoke(u.position, 1.0, 6.0)
+	u.die(self)
+
+
+func explode(pos: Vector2, radius: float, dmg: float, ap: float, team: int, exclude) -> void:
+	fx.explosion(pos, radius, radius >= 60.0)
+	audio.play("explode_big" if radius >= 70.0 else "explode", pos, -2.0 if radius < 70.0 else 2.0, _rng.randf_range(0.92, 1.08))
+	if radius >= 40.0:
+		world.add_scorch_at(pos)
+		for k in 2:
+			var ang: float = _rng.randf_range(0.0, TAU)
+			world.add_scorch_at(pos + Vector2.from_angle(ang) * _rng.randf_range(8.0, radius * 0.8))
+	# camera shake if visible on screen
+	var half: Vector2 = get_viewport_rect().size * 0.5 / cam_zoom
+	if absf(pos.x - cam_target.x) < half.x + 40.0 and absf(pos.y - cam_target.y) < half.y + 40.0:
+		_shake = maxf(_shake, clampf(radius / 140.0, 0.15, 0.6))
+	for b in world.buildings:
+		if not b.alive:
+			continue
+		var db: float = b.dist_to(pos)
+		if db <= radius:
+			b.take_damage(dmg * (1.0 - db / radius) * 0.8, self)
+	for u in units.duplicate():
+		if not u.alive or u == exclude:
+			continue
+		if u.garrison != null:
+			continue
+		var d: float = maxf(0.0, u.position.distance_to(pos) - u.radius * 0.5)
+		if d <= radius:
+			u.take_damage(dmg * (1.0 - d / radius), ap, pos, "blast", self)
+	if radius >= 30.0 and dmg >= 40.0:
+		_damage_bridges(pos, radius + 10.0, dmg)
+
+
+func on_unit_died(u) -> void:
+	stats["kills"][1 - u.team] += 1
+	stats["lost"][u.team] += 1
+	var big: bool = u.role == "veh"
+	if big:
+		fx.explosion(u.position, 44.0, true)
+		audio.play("explode", u.position, -2.0)
+		world.add_scorch_at(u.position)
+		fx.smoke(u.position, 3.5, 12.0)
+	else:
+		fx.smoke(u.position, 1.2, 7.0)
+	units.erase(u)
+	sel.erase(u)
+	u.queue_free()
+
+
+func on_unit_hit_feedback(_u, _dmg: float) -> void:
+	pass
+
+
+func on_building_destroyed(b) -> void:
+	fx.explosion(b.position, 80.0, true)
+	audio.play("explode_big", b.position, 2.0)
+	world.add_scorch_at(b.position)
+	for k in 4:
+		var ang: float = _rng.randf_range(0.0, TAU)
+		world.add_scorch_at(b.position + Vector2.from_angle(ang) * _rng.randf_range(20.0, 60.0))
+	for u in b.garrison.duplicate():
+		if is_instance_valid(u) and u.alive:
+			u.take_damage(60.0, 20.0, b.position, "inside", self)
+	if b.team == 0:
+		notify("We lost our " + str(b.display_name()) + "!", Color(1.0, 0.5, 0.4))
+		audio.play("alarm", Vector2.ZERO, -2.0)
+	elif b.team == 1:
+		notify("Enemy " + str(b.display_name()) + " destroyed", Color(0.6, 0.95, 0.6))
+	var was_hq: bool = b.kind == "hq"
+	var team_was: int = b.team
+	world.remove_building(b)
+	if sel_bld == b:
+		sel_bld = null
+	if was_hq and winner < 0 and team_was >= 0:
+		end_game(1 - team_was)
+
+
+func _capture_tick(dt: float) -> void:
+	for b in world.buildings:
+		if not b.alive:
+			continue
+		var cap_time: float = float(b.def.get("capture", 0.0))
+		if cap_time <= 0.0:
+			continue
+		var pres: Array = [false, false]
+		for u in units:
+			if not u.alive or u.role != "inf" or u.garrison != null:
+				continue
+			if b.dist_to(u.position) <= Data.CAPTURE_RADIUS:
+				pres[u.team] = true
+		for u in b.garrison:
+			if is_instance_valid(u) and u.alive:
+				pres[u.team] = true
+		var adv_team: int = -1
+		if b.team >= 0:
+			if pres[b.team]:
+				adv_team = -1
+			elif pres[1 - b.team]:
+				adv_team = 1 - b.team
+		else:
+			if pres[0] and not pres[1]:
+				adv_team = 0
+			elif pres[1] and not pres[0]:
+				adv_team = 1
+		if adv_team >= 0:
+			if b.cap_team != adv_team:
+				b.cap_team = adv_team
+				b.capture = 0.0
+			b.capture = float(b.capture) + dt
+			if float(b.capture) >= cap_time:
+				_flip_building(b, adv_team)
+		else:
+			if float(b.capture) > 0.0:
+				b.capture = maxf(0.0, float(b.capture) - dt * 2.0)
+			if float(b.capture) <= 0.0:
+				b.cap_team = -1
+		b.queue_redraw()
+
+
+func _flip_building(b, team: int) -> void:
+	b.team = team
+	b.capture = 0.0
+	b.cap_team = -1
+	b.refresh_team_tex()
+	for u in b.garrison.duplicate():
+		if is_instance_valid(u) and u.alive and u.team != team:
+			u._leave_garrison()
+	if b.town_id >= 0 and world.towns.size() > b.town_id:
+		var ti: int = b.town_id
+		var before: int = _town_ctl_last.get(ti, -1)
+		var now: int = town_controller(ti)
+		if now != before:
+			_town_ctl_last[ti] = now
+			var tn: String = str(world.towns[ti]["name"])
+			if now == 0:
+				notify("ALDENHOF HELD — " + tn + " is under your control" if tn == "ALDENHOF" else tn + " is under your control (+2 VP)", Color(0.55, 0.95, 0.7))
+			elif now == 1:
+				notify("Enemy controls " + tn, Color(1.0, 0.55, 0.45))
+	if team == 0:
+		notify("Captured " + str(b.display_name()), Color(0.55, 0.95, 0.7))
+		audio.play("capture", Vector2.ZERO, -4.0)
+	else:
+		if b.kind == "hq":
+			pass
+		else:
+			notify("Enemy captured " + str(b.display_name()) + "!", Color(1.0, 0.55, 0.45))
+			audio.play("alarm", Vector2.ZERO, -6.0)
+	if b.kind == "hq" and winner < 0:
+		end_game(team)
+	recompute_links()
+
+
+func end_game(team: int) -> void:
+	if state == "end":
+		return
+	winner = team
+	state = "end"
+	audio.play("alarm" if team != 0 else "capture", Vector2.ZERO, 0.0)
+
+
+# ============================================================ selection & orders
+
+func _clean_sel() -> void:
+	var keep: Array = []
+	for u in sel:
+		if is_instance_valid(u) and u.alive:
+			keep.append(u)
+	sel = keep
+	if sel_bld != null and (not is_instance_valid(sel_bld) or not sel_bld.alive):
+		sel_bld = null
+
+
+func _unit_at(pos: Vector2, team_filter: int, only_visible: bool) -> Variant:
+	var best = null
+	var best_d: float = 1e12
+	for u in units:
+		if not u.alive or u.in_transport != null:
+			continue
+		if u.team != team_filter:
+			continue
+		if only_visible and u.garrison != null:
+			continue
+		if only_visible and team_filter != 0 and not unit_visible_to(u, 0):
+			continue
+		var d: float = u.position.distance_to(pos)
+		if d <= maxf(u.radius + 10.0, 22.0) and d < best_d:
+			best_d = d
+			best = u
+	return best
+
+
+func _select_at(pos: Vector2, add: bool) -> void:
+	var u = _unit_at(pos, 0, true)
+	if u != null:
+		if add:
+			if not sel.has(u):
+				sel.append(u)
+		else:
+			sel = [u]
+		sel_bld = null
+		audio.play("select", Vector2.ZERO, -12.0)
+		_play_ack(u)
+		return
+	var b = world.building_at(world.cell_of(pos))
+	if b != null and b.alive:
+		sel_bld = b
+		if not add:
+			sel = []
+		audio.play("select", Vector2.ZERO, -12.0)
+		return
+	if not add:
+		sel = []
+		sel_bld = null
+
+
+func _play_ack(u) -> void:
+	var line: String = str(Data.UNITS.get(u.kind, {}).get("name", u.kind))
+	if u.team == 0:
+		fx.float_text(u.position + Vector2(0, -22.0), line, Color(0.75, 0.92, 1.0))
+
+
+func _box_select(rect: Rect2, add: bool) -> void:
+	if not add:
+		sel = []
+		sel_bld = null
+	for u in units:
+		if not u.alive or u.team != 0 or u.in_transport != null or u.garrison != null:
+			continue
+		if rect.has_point(u.position):
+			if not sel.has(u):
+				sel.append(u)
+	if sel.size() > 0:
+		audio.play("select", Vector2.ZERO, -12.0)
+
+
+func _order_at(pos: Vector2, attack_move: bool) -> void:
+	_clean_sel()
+	if sel.is_empty() and sel_bld == null:
+		return
+	if sel.is_empty():
+		return
+	# enemy unit under cursor?
+	var enemy = _unit_at(pos, 1, true)
+	if enemy != null:
+		for u in sel:
+			u.order_attack(enemy)
+		fx.ring(enemy.position, enemy.radius + 10.0, Color(1.0, 0.4, 0.3), 0.5)
+		audio.play("order", Vector2.ZERO, -8.0)
+		return
+	var cell: Vector2i = world.cell_of(pos)
+	var b = world.building_at(cell)
+	if b != null and b.alive:
+		if b.team == 1:
+			for u in sel:
+				u.order_attack(b)
+			fx.ring(b.position, 42.0, Color(1.0, 0.4, 0.3), 0.5)
+			audio.play("order", Vector2.ZERO, -8.0)
+			return
+		if b.team == 0:
+			var any_truck: bool = false
+			for u in sel:
+				if u.kind == "truck":
+					u.order_supply_route(b)
+					any_truck = true
+			if any_truck:
+				notify("Supply route → " + str(b.display_name()), Color(0.7, 0.95, 0.8))
+				fx.ring(b.position, 44.0, Color(0.5, 0.95, 0.7), 0.5)
+				audio.play("order", Vector2.ZERO, -8.0)
+				return
+			if bool(b.def.get("garrison", false)):
+				var any_inf: bool = false
+				for u in sel:
+					if u.role == "inf":
+						u.order_garrison(b)
+						any_inf = true
+				if any_inf:
+					fx.ring(b.position, 40.0, Color(0.5, 0.95, 0.7), 0.5)
+					audio.play("order", Vector2.ZERO, -8.0)
+					return
+			var gp = _free_point_outside(b, pos)
+			for u in sel:
+				u.order_move(gp, attack_move)
+			return
+		# neutral building: move next to it (infantry then captures automatically)
+		var gp2: Vector2 = _free_point_outside(b, pos)
+		for u in sel:
+			if u.has_arty_weapon():
+				u.order_attack_ground(b.position)
+			elif u.kind == "fpv":
+				u.order_attack(b)
+			else:
+				u.order_move(gp2, attack_move)
+		fx.ring(b.position, 40.0, Color(0.9, 0.9, 0.9), 0.5)
+		audio.play("order", Vector2.ZERO, -8.0)
+		return
+	# friendly unit: board ifv?
+	var friend = _unit_at(pos, 0, true)
+	if friend != null:
+		var any_board: bool = false
+		for u in sel:
+			if u.role == "inf" and friend.kind == "ifv" and friend.passenger == null and u != friend:
+				u.order_enter_ifv(friend)
+				any_board = true
+		if any_board:
+			fx.ring(friend.position, friend.radius + 10.0, Color(0.5, 0.95, 0.7), 0.5)
+			audio.play("order", Vector2.ZERO, -8.0)
+			return
+	# ground order
+	for u in sel:
+		if u.has_arty_weapon() and not attack_move:
+			var w0: Dictionary = u._arty_weapon()
+			var mind: float = float(w0.get("min_range", 0.0))
+			if u.position.distance_to(pos) >= mind:
+				u.order_attack_ground(pos)
+			else:
+				u.order_move(pos, false)
+		elif u.kind == "fpv" and not attack_move:
+			u.order_kamikaze(pos)
+		else:
+			u.order_move(pos, attack_move)
+	fx.ring(pos, 14.0, Color(0.5, 0.95, 0.7) if not attack_move else Color(1.0, 0.5, 0.35), 0.45)
+	audio.play("order", Vector2.ZERO, -8.0)
+
+
+func _free_point_outside(b, click_pos: Vector2) -> Vector2:
+	var dir: Vector2 = (click_pos - b.position)
+	var half_w: float = float(b.w) * TS * 0.5 + 24.0
+	var half_h: float = float(b.h) * TS * 0.5 + 24.0
+	var p: Vector2
+	if dir.length() < 4.0:
+		p = b.position + Vector2(0, half_h)
+	else:
+		var n: Vector2 = dir.normalized()
+		p = b.position + Vector2(n.x * (half_w + dir.length()), n.y * (half_h + dir.length()))
+	return world.nearest_free_point(p)
+
+
+func order_selected_stop() -> void:
+	for u in sel:
+		u.order_stop()
+	audio.play("click", Vector2.ZERO, -8.0)
+
+
+func order_selected_hold() -> void:
+	for u in sel:
+		u.order_hold()
+	audio.play("click", Vector2.ZERO, -8.0)
+
+
+func set_mode(m: String) -> void:
+	if state != "play":
+		return
+	mode = m
+	if m != "":
+		audio.play("click", Vector2.ZERO, -8.0)
+		match m:
+			"attack_move":
+				notify("Attack-move: tap a target point", Color(0.9, 0.9, 0.9))
+			"trench":
+				notify("Dig trench: drag a line", Color(0.9, 0.85, 0.7))
+			"rail":
+				notify("Lay rail: drag a line", Color(0.9, 0.85, 0.7))
+			"bridge":
+				notify("Build bridge: drag across the water", Color(0.9, 0.85, 0.7))
+			"demolish":
+				notify("Demolish: drag across a bridge span", Color(0.95, 0.8, 0.6))
+			"depot", "bunker":
+				notify("Place " + str(Data.BUILDINGS[m]["name"]), Color(0.9, 0.85, 0.7))
+	_ghost_clear()
+
+
+func _ghost_clear() -> void:
+	if fx != null:
+		fx.ghost = {}
+
+
+func jump_camera(pos: Vector2) -> void:
+	cam_target = Vector2(clampf(pos.x, 0.0, Data.MAP_PX), clampf(pos.y, 0.0, Data.MAP_PX))
+
+
+func _mode_click_press(pos: Vector2) -> void:
+	if mode == "" or sel.is_empty():
+		return
+	match mode:
+		"attack_move", "move":
+			_order_at(pos, mode == "attack_move")
+			mode = ""
+		"depot", "bunker":
+			var bdef: Dictionary = Data.BUILDINGS[mode]
+			var w: int = int(bdef["w"])
+			var h: int = int(bdef["h"])
+			var anchor: Vector2i = world.cell_of(pos) - Vector2i(int(w / 2), int(h / 2))
+			if not world.can_place(mode, anchor.x, anchor.y):
+				notify("Can't build here", Color(1.0, 0.6, 0.4))
+				return
+			var eng = null
+			for u in sel:
+				if u.kind == "engineer" and u.alive:
+					eng = u
+					break
+			if eng == null:
+				notify("Select an engineer squad first", Color(1.0, 0.7, 0.45))
+				return
+			eng.order_build(mode, anchor)
+			fx.ring(world.tile_center(anchor) , 20.0, Color(0.5, 0.95, 0.7), 0.5)
+			audio.play("order", Vector2.ZERO, -8.0)
+			mode = ""
+			_ghost_clear()
+		"trench", "rail", "bridge":
+			line_start = world.cell_of(pos)
+		_:
+			pass
+
+
+func _mode_click_release(pos: Vector2) -> void:
+	if mode == "trench" or mode == "rail" or mode == "bridge":
+		var a: Vector2i = line_start
+		var b: Vector2i = world.cell_of(pos)
+		line_start = Vector2i(-1, -1)
+		var cells: Array = _line_cells(a, b)
+		var valid: Array = []
+		for c in cells:
+			if work_cell_ok(mode, c):
+				valid.append(c)
+		if valid.is_empty():
+			notify("No valid tiles on that line", Color(1.0, 0.6, 0.4))
+			return
+		var workers: Array = []
+		for u in sel:
+			if u.alive and u.can_build_job(mode):
+				workers.append(u)
+		if workers.is_empty():
+			notify("Select an engineer (or any infantry for trenches)", Color(1.0, 0.7, 0.45))
+			return
+		for i in workers.size():
+			var sub: Array = []
+			for k in range(i, valid.size(), workers.size()):
+				sub.append(valid[k])
+			if sub.size() > 0:
+				workers[i].order_work(mode, sub)
+		fx.ring(world.tile_center(valid[0]), 16.0, Color(0.5, 0.95, 0.7), 0.5)
+		audio.play("order", Vector2.ZERO, -8.0)
+		mode = ""
+
+
+func _line_cells(a: Vector2i, b: Vector2i) -> Array:
+	var out: Array = []
+	var x0: int = a.x
+	var y0: int = a.y
+	var x1: int = b.x
+	var y1: int = b.y
+	var dx: int = absi(x1 - x0)
+	var dy: int = -absi(y1 - y0)
+	var sx: int = 1 if x0 < x1 else -1
+	var sy: int = 1 if y0 < y1 else -1
+	var err: int = dx + dy
+	var guard: int = 0
+	while guard < 400:
+		guard += 1
+		out.append(Vector2i(x0, y0))
+		if x0 == x1 and y0 == y1:
+			break
+		var e2: int = 2 * err
+		if e2 >= dy:
+			err += dy
+			x0 += sx
+		if e2 <= dx:
+			err += dx
+			y0 += sy
+	return out
+
+
+# ============================================================ input
+
+func _unhandled_input(event: InputEvent) -> void:
+	if state != "play":
+		return
+	if event is InputEventMouseButton:
+		var mb: InputEventMouseButton = event
+		var wp: Vector2 = get_canvas_transform().affine_inverse() * mb.position
+		if mb.button_index == MOUSE_BUTTON_WHEEL_UP and mb.pressed:
+			_zoom_at(1.12, wp)
+		elif mb.button_index == MOUSE_BUTTON_WHEEL_DOWN and mb.pressed:
+			_zoom_at(1.0 / 1.12, wp)
+		elif mb.button_index == MOUSE_BUTTON_MIDDLE:
+			pass
+		elif mb.button_index == MOUSE_BUTTON_LEFT:
+			if mb.pressed:
+				if mode != "":
+					_mode_click_press(wp)
+				elif _touches.size() < 2:
+					dragging = true
+					drag_start = wp
+					drag_now = wp
+					drag_start_px = mb.position
+			else:
+				if mode in ["trench", "rail", "bridge"]:
+					_mode_click_release(wp)
+				elif dragging:
+					dragging = false
+					var rect: Rect2 = Rect2(drag_start, drag_now - drag_start).abs()
+					if rect.size.x > 8.0 or rect.size.y > 8.0:
+						_box_select(rect, mb.shift_pressed)
+					else:
+						_select_at(wp, mb.shift_pressed)
+		elif mb.button_index == MOUSE_BUTTON_RIGHT and mb.pressed:
+			if mode != "":
+				mode = ""
+				_ghost_clear()
+				_ghost_note()
+				return
+			_order_at(wp, false)
+	elif event is InputEventMouseMotion:
+		var mm: InputEventMouseMotion = event
+		var wp2: Vector2 = get_canvas_transform().affine_inverse() * mm.position
+		mouse_world = wp2
+		if dragging:
+			drag_now = wp2
+		if mm.button_mask & MOUSE_BUTTON_MASK_MIDDLE:
+			cam_target -= mm.relative / cam_zoom
+			_clamp_cam()
+	elif event is InputEventScreenTouch:
+		var st: InputEventScreenTouch = event
+		if st.pressed:
+			_touches[st.index] = st.position
+		else:
+			_touches.erase(st.index)
+		_touch_valid = false
+		if _touches.size() >= 2:
+			dragging = false
+	elif event is InputEventScreenDrag:
+		var sd: InputEventScreenDrag = event
+		_touches[sd.index] = sd.position
+		if _touches.size() == 2:
+			dragging = false
+			var ks: Array = _touches.keys()
+			ks.sort()
+			var pa: Vector2 = _touches[ks[0]]
+			var pb: Vector2 = _touches[ks[1]]
+			var ctr: Vector2 = (pa + pb) * 0.5
+			var dst: float = pa.distance_to(pb)
+			if _touch_valid:
+				cam_target -= (ctr - _touch_center) / cam_zoom
+				if _touch_dist > 1.0 and dst > 1.0:
+					cam_zoom = clampf(cam_zoom * (dst / _touch_dist), 0.45, 1.9)
+				_clamp_cam()
+			_touch_center = ctr
+			_touch_dist = dst
+			_touch_valid = true
+
+
+func _ghost_note() -> void:
+	notify("Cancelled", Color(0.8, 0.8, 0.8))
+
+
+func _input(event: InputEvent) -> void:
+	if event is InputEventKey:
+		var ke: InputEventKey = event
+		if not ke.pressed or ke.echo:
+			return
+		if state == "menu":
+			if ke.keycode == KEY_ENTER or ke.keycode == KEY_SPACE:
+				start_game()
+			return
+		if state == "end":
+			if ke.keycode == KEY_ENTER:
+				restart()
+			return
+		match ke.keycode:
+			KEY_SPACE:
+				paused = not paused
+				audio.play("click", Vector2.ZERO, -8.0)
+			KEY_ESCAPE:
+				if mode != "":
+					mode = ""
+					_ghost_clear()
+				elif hud != null and hud.build_open:
+					hud.toggle_build()
+				elif sel.size() > 0 or sel_bld != null:
+					sel = []
+					sel_bld = null
+				else:
+					paused = not paused
+			KEY_B:
+				if hud != null:
+					hud.toggle_build()
+			KEY_A:
+				set_mode("attack_move")
+			KEY_H:
+				order_selected_hold()
+			KEY_S:
+				order_selected_stop()
+			KEY_T:
+				set_mode("trench")
+			KEY_R:
+				set_mode("rail")
+			KEY_G:
+				set_mode("bridge")
+			KEY_D:
+				set_mode("depot")
+			KEY_K:
+				set_mode("bunker")
+			KEY_X:
+				set_mode("demolish")
+		if ke.keycode >= KEY_1 and ke.keycode <= KEY_9:
+			var digit: int = ke.keycode - KEY_0
+			if ke.ctrl_pressed:
+				groups[digit] = sel.duplicate()
+				notify("Group %d assigned (%d units)" % [digit, sel.size()])
+			elif groups.has(digit):
+				var g: Array = []
+				for u in groups[digit]:
+					if is_instance_valid(u) and u.alive:
+						g.append(u)
+				groups[digit] = g
+				if g.size() > 0:
+					sel = g
+					sel_bld = null
+					cam_target = g[0].position
+					_clamp_cam()
+					audio.play("select", Vector2.ZERO, -10.0)
+
+
+func _zoom_at(f: float, wp: Vector2) -> void:
+	var before: Vector2 = wp
+	cam_zoom = clampf(cam_zoom * f, 0.45, 1.9)
+	var after: Vector2 = cam_target + (before - cam_target) / f
+	cam_target += before - after
+	_clamp_cam()
+
+
+func _clamp_cam() -> void:
+	cam_target.x = clampf(cam_target.x, 0.0, Data.MAP_PX)
+	cam_target.y = clampf(cam_target.y, 0.0, Data.MAP_PX)
+
+
+func _camera_update(delta: float) -> void:
+	if state != "play":
+		camera.position = cam_target
+		camera.zoom = Vector2(cam_zoom, cam_zoom)
+		return
+	var v := Vector2.ZERO
+	if Input.is_key_pressed(KEY_A) or Input.is_key_pressed(KEY_LEFT):
+		v.x -= 1.0
+	if Input.is_key_pressed(KEY_D) or Input.is_key_pressed(KEY_RIGHT):
+		v.x += 1.0
+	if Input.is_key_pressed(KEY_W) or Input.is_key_pressed(KEY_UP):
+		v.y -= 1.0
+	if Input.is_key_pressed(KEY_S) or Input.is_key_pressed(KEY_DOWN):
+		v.y += 1.0
+	if not dragging and _touches.is_empty() and DisplayServer.get_name() != "headless":
+		var mp: Vector2 = get_viewport().get_mouse_position()
+		var vs: Vector2 = get_viewport().get_visible_rect().size
+		if mp.x >= 0.0 and mp.y >= 0.0 and mp.x <= vs.x and mp.y <= vs.y:
+			if mp.x < 6.0:
+				v.x -= 1.0
+			elif mp.x > vs.x - 6.0:
+				v.x += 1.0
+			if mp.y < 6.0:
+				v.y -= 1.0
+			elif mp.y > vs.y - 6.0:
+				v.y += 1.0
+	if v.length_squared() > 0.0 and not paused:
+		cam_target += v.normalized() * 900.0 * delta / cam_zoom
+		_clamp_cam()
+
+
+# ============================================================ overlays
+
+func _update_visibility(delta: float) -> void:
+	_vis_acc += delta
+	if _vis_acc < 0.15:
+		return
+	_vis_acc = 0.0
+	for u in units:
+		if u.team == 0:
+			u.visible = u.garrison == null and u.in_transport == null
+		else:
+			u.visible = u.garrison == null and u.in_transport == null and unit_visible_to(u, 0)
+	for b in world.buildings:
+		if b.team == 0:
+			b.visible = true
+		elif b.team == 1:
+			var cc: Vector2i = Vector2i(b.cx + int(b.w / 2), b.cy + int(b.h / 2))
+			b.visible = fog.explored_at(0, cc)
+		else:
+			var cc2: Vector2i = Vector2i(b.cx + int(b.w / 2), b.cy + int(b.h / 2))
+			b.visible = fog.explored_at(0, cc2)
+
+
+func _update_overlays() -> void:
+	_clean_sel()
+	var rings: Array = []
+	var bars: Array = []
+	var cyan: Color = Color(0.35, 0.88, 1.0, 0.95)
+	for u in units:
+		if not u.alive or not u.visible or u.garrison != null:
+			continue
+		var tcol: Color = Color(0.36, 0.82, 1.0, 0.55) if u.team == 0 else Color(1.0, 0.42, 0.32, 0.46)
+		rings.append({"pos": u.position, "r": u.radius + 3.0, "col": tcol})
+	for u in sel:
+		var r: float = u.radius + 8.0
+		var p: Vector2 = u.position
+		if u.garrison != null:
+			r = 44.0
+		rings.append({"pos": p, "r": r, "col": cyan})
+	if sel_bld != null and sel_bld.alive:
+		var r2: float = maxf(float(sel_bld.w), float(sel_bld.h)) * TS * 0.5 + 8.0
+		rings.append({"pos": sel_bld.position, "r": r2, "col": cyan})
+	for u in units:
+		if not u.alive or not u.visible:
+			continue
+		var is_sel: bool = sel.has(u)
+		var dmgd: bool = u.hp < u.max_hp - 0.5
+		if not (is_sel or dmgd):
+			if u.order.get("type", "idle") in ["work", "build"]:
+				pass
+			else:
+				continue
+		var top: Vector2 = u.position + Vector2(0, -u.radius - 13.0)
+		var col: Color = Color(0.35, 0.9, 0.45) if u.team == 0 else Color(0.95, 0.4, 0.3)
+		bars.append({"pos": top, "w": 26.0, "frac": u.hp / u.max_hp, "col": col})
+		if is_sel and u.max_fuel > 0.0:
+			bars.append({"pos": top + Vector2(0, 4.0), "w": 26.0, "frac": u.fuel / u.max_fuel, "col": Color(1.0, 0.8, 0.3)})
+		if is_sel and u.max_ammo > 0.0:
+			bars.append({"pos": top + Vector2(0, 8.0), "w": 26.0, "frac": u.ammo / u.max_ammo, "col": Color(0.55, 0.85, 1.0)})
+		if is_sel and u.max_battery > 0.0:
+			bars.append({"pos": top + Vector2(0, 8.0), "w": 26.0, "frac": maxf(0.0, u.battery / u.max_battery), "col": Color(0.85, 0.95, 0.4)})
+		var ot: String = str(u.order.get("type", "idle"))
+		if ot == "work":
+			var jd: Dictionary = Data.ENG_JOBS.get(str(u.order.get("job", "trench")), {})
+			var fr: float = float(u.order.get("prog", 0.0)) / maxf(float(jd.get("time", 1.0)), 0.01)
+			bars.append({"pos": top + Vector2(0, -8.0), "w": 26.0, "frac": fr, "col": Color(1.0, 0.72, 0.25)})
+		elif ot == "build":
+			var bd: Dictionary = Data.BUILDINGS.get(str(u.order.get("bkind", "depot")), {})
+			var fr2: float = float(u.order.get("prog", 0.0)) / maxf(float(bd.get("build_time", 20.0)), 0.01)
+			bars.append({"pos": top + Vector2(0, -8.0), "w": 26.0, "frac": fr2, "col": Color(1.0, 0.72, 0.25)})
+		if u.order.get("type", "") == "work" or u.order.get("type", "") == "build":
+			# progress bar even if not selected/damaged
+			if not (is_sel or dmgd):
+				pass
+	# work progress for non-selected units
+	for u in units:
+		if not u.alive or not u.visible:
+			continue
+		var ot2: String = str(u.order.get("type", "idle"))
+		if ot2 != "work" and ot2 != "build":
+			continue
+		if sel.has(u) or u.hp < u.max_hp - 0.5:
+			continue
+		var jd2: Dictionary = Data.ENG_JOBS.get(str(u.order.get("job", "")), {}) if ot2 == "work" else Data.BUILDINGS.get(str(u.order.get("bkind", "")), {})
+		var tt: float = float(jd2.get("time", jd2.get("build_time", 1.0)))
+		var top2: Vector2 = u.position + Vector2(0, -u.radius - 22.0)
+		bars.append({"pos": top2, "w": 24.0, "frac": float(u.order.get("prog", 0.0)) / maxf(tt, 0.01), "col": Color(1.0, 0.72, 0.25)})
+	fx.sel_rings = rings
+	fx.hp_bars = bars
+	# drag box
+	if dragging:
+		var rect: Rect2 = Rect2(drag_start, drag_now - drag_start).abs()
+		fx.drag_on = rect.size.x > 8.0 or rect.size.y > 8.0
+		fx.drag_rect = rect
+	else:
+		fx.drag_on = false
+	# build ghost
+	fx.ghost = {}
+	if mode == "depot" or mode == "bunker":
+		var bdef: Dictionary = Data.BUILDINGS[mode]
+		var w: int = int(bdef["w"])
+		var h: int = int(bdef["h"])
+		var anchor: Vector2i = world.cell_of(mouse_world) - Vector2i(int(w / 2), int(h / 2))
+		var ok: bool = world.can_place(mode, anchor.x, anchor.y)
+		fx.ghost = {
+			"tex": Art.building_tex(mode, 0),
+			"rect": Rect2(Vector2(anchor.x * TS, anchor.y * TS), Vector2(w * TS, h * TS)),
+			"ok": ok,
+		}
+	elif mode in ["trench", "rail", "bridge"] and line_start.x >= 0:
+		var hov: Vector2i = world.cell_of(mouse_world)
+		fx.ghost = {
+			"tex": Art.tile_icon({"trench": "trench", "rail": "rail", "bridge": "bridge"}[mode]),
+			"rect": Rect2(Vector2(hov.x * TS, hov.y * TS), Vector2(TS, TS)),
+			"ok": work_cell_ok(mode, hov),
+		}
+	elif mode in ["attack_move", "move"]:
+		fx.hover = {"pos": mouse_world, "r": 16.0, "col": Color(1.0, 0.55, 0.35, 0.9) if mode == "attack_move" else Color(0.5, 0.95, 0.7, 0.9)}
+	else:
+		fx.hover = {}
+
+
+func notify(text: String, col: Color = Color(1, 1, 1)) -> void:
+	if hud != null:
+		hud.toast(text, col)

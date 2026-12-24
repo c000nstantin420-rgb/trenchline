@@ -1,0 +1,5 @@
+src/.godot/
+src/build/
+src/*.import
+src/*.uid
+*.tmp

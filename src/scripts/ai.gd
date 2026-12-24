@@ -1,0 +1,515 @@
+extends RefCounted
+## Ai.gd — OPFOR commander: production, logistics, engineers, guerrilla raids, staged waves, snipers.
+
+const Data = preload("res://scripts/data.gd")
+
+var game = null
+var team: int = Data.OPFOR
+var enabled: bool = true
+
+var _think_t: float = 1.0
+var _wave_t: float = 34.0
+var _wave_size: int = 5
+var _drone_t: float = 12.0
+var _depot_cell: Vector2i = Vector2i(-1, -1)
+var _engineer_task: int = 0
+var _rng := RandomNumberGenerator.new()
+var _fpv_t: float = 20.0
+var _staging: bool = false
+var _stage_t: float = 0.0
+var _stage_pos: Vector2 = Vector2.ZERO
+var _stage_target = null
+var _raid_t: float = 45.0
+var _raid_units: Array = []
+var _raid_back_t: float = 0.0
+var _raid_going: bool = false
+var _expand_t: float = 6.0
+var _bridge_t: float = 10.0
+var _sniper_t: float = 8.0
+
+
+func setup(g, t: int) -> void:
+	game = g
+	team = t
+	_rng.seed = 9911 + t
+
+
+func update(dt: float) -> void:
+	if not enabled:
+		return
+	_think_t -= dt
+	if _think_t <= 0.0:
+		_think_t = 1.5
+		_think()
+
+
+func _own() -> Array:
+	var out: Array = []
+	for u in game.units:
+		if u.alive and u.team == team:
+			out.append(u)
+	return out
+
+
+func _count(own: Array, kind: String) -> int:
+	var n: int = 0
+	for u in own:
+		if u.kind == kind:
+			n += 1
+	return n
+
+
+func _think() -> void:
+	var hq = game.hq_of(team)
+	if hq == null or not hq.alive:
+		return
+	var own: Array = _own()
+	if own.size() < Data.UNIT_CAP:
+		_do_production(own, hq)
+	_do_engineers(own, hq)
+	_do_logistics(own)
+	_do_defense(own, hq)
+	_do_drones(own, hq)
+	_do_guerrilla(own, hq)
+	_do_snipers(own, hq)
+	_do_expand(own, hq)
+	_do_bridges(own, hq)
+	_do_waves(own, hq)
+
+
+# ------------------------------------------------------------ production
+
+func _do_production(own: Array, hq) -> void:
+	var q: Array = game.prod_queue[team]
+	if q.size() >= 2 or own.size() >= 48:
+		return
+	var pool: Dictionary = game.pools[team]
+	var want: String = _pick_build(own)
+	if want == "":
+		return
+	if not Data.pool_ok(pool, Data.UNITS[want]["cost"]):
+		return
+	game.queue_build(team, want, true)
+
+
+func _pick_build(own: Array) -> String:
+	var eng: int = _count(own, "engineer")
+	var trucks: int = _count(own, "truck")
+	var rifles: int = _count(own, "rifle")
+	var snipers: int = _count(own, "sniper")
+	var tanks: int = _count(own, "tank")
+	var ifvs: int = _count(own, "ifv")
+	var hows: int = _count(own, "howitzer")
+	var ats: int = _count(own, "at")
+	var aa: int = _count(own, "aa")
+	var mlrs: int = _count(own, "mlrs")
+	if eng < 2:
+		return "engineer"
+	if trucks < 1 and eng >= 1:
+		return "truck"
+	if rifles < 2:
+		return "rifle"
+	if snipers < 2:
+		return "sniper"
+	if tanks < 1 + int(_wave_size / 3):
+		return "tank" if tanks <= ifvs else "ifv"
+	if hows < 1:
+		return "howitzer"
+	if ats < 2:
+		return "at"
+	if aa < 1 and int(game.time_s) > 150:
+		return "aa"
+	if mlrs < 1 and _wave_size >= 9:
+		return "mlrs"
+	if ifvs < 2:
+		return "ifv"
+	if rifles < 4:
+		return "rifle"
+	var cyc: Array = ["tank", "rifle", "at", "howitzer", "tank", "ifv", "sniper", "aa", "mlrs", "fpv", "recon"]
+	return str(cyc[int(game.sim_ticks / 7) % cyc.size()])
+
+
+# ------------------------------------------------------------ engineers
+
+func _do_engineers(own: Array, hq) -> void:
+	var depot = null
+	for b in game.world.buildings:
+		if b.alive and b.team == team and b.kind == "depot":
+			depot = b
+			break
+	if depot == null and _depot_cell == Vector2i(-1, -1):
+		var c: Vector2i = _find_spot("depot", _mid_point(hq.position, game.front_point(team)))
+		if c.x >= 0:
+			_depot_cell = c
+	for u in own:
+		if u.kind != "engineer":
+			continue
+		var ot: String = str(u.order.get("type", "idle"))
+		if ot != "idle" and ot != "hold":
+			continue
+		if depot == null and _depot_cell.x >= 0:
+			if game.world.building_at(_depot_cell) == null:
+				u.order_build("depot", _depot_cell)
+				return
+			else:
+				_depot_cell = Vector2i(-1, -1)
+		elif depot != null and _engineer_task < 3:
+			_engineer_task += 1
+			var line: Array = _front_trench_line(depot, hq)
+			if line.size() > 0:
+				u.order_work("trench", line)
+			return
+		elif depot != null:
+			var c2: Vector2i = game.world.cell_of(depot.position) + Vector2i(_rng.randi_range(-6, 6), _rng.randi_range(-6, 6))
+			c2 = game.world.nearest_free_cell(c2)
+			u.order_work("trench", [c2])
+			return
+
+
+func _do_bridges(own: Array, hq) -> void:
+	_bridge_t -= 1.5
+	if _bridge_t > 0.0:
+		return
+	_bridge_t = 12.0
+	var missing: Array = []
+	for c in game.world.bridge_sites:
+		if game.world.strct_at(c.x, c.y) == Data.S_NONE and game.world.ground_at(c.x, c.y) == Data.G_WATER:
+			var p: Vector2 = game.world.tile_center(c)
+			if p.distance_to(hq.position) < 1700.0:
+				missing.append(c)
+		if missing.size() >= 6:
+			break
+	if missing.is_empty():
+		return
+	for u in own:
+		if u.kind == "engineer" and (str(u.order.get("type", "idle")) == "idle" or str(u.order.get("type", "idle")) == "hold"):
+			u.order_work("bridge", missing)
+			return
+
+
+func _mid_point(a: Vector2, b: Vector2) -> Vector2:
+	return a.lerp(b, 0.45)
+
+
+func _front_trench_line(depot, hq) -> Array:
+	var dir: Vector2 = (game.front_point(team) - depot.position).normalized()
+	if dir.length() < 0.1:
+		dir = Vector2.UP
+	var side: Vector2 = dir.rotated(PI * 0.5)
+	var cells: Array = []
+	var base: Vector2 = depot.position + dir * 130.0
+	for i in 7:
+		var p: Vector2 = base + side * float(i - 3) * 32.0
+		var c: Vector2i = game.world.cell_of(p)
+		if game.work_cell_ok("trench", c):
+			cells.append(c)
+	return cells
+
+
+func _find_spot(kind: String, near_pos: Vector2) -> Vector2i:
+	var base: Vector2i = game.world.cell_of(near_pos)
+	base = game.world.nearest_free_cell(base)
+	for r in range(0, 16):
+		for dy in range(-r, r + 1):
+			for dx in range(-r, r + 1):
+				if absi(dx) != r and absi(dy) != r:
+					continue
+				var c := Vector2i(base.x + dx, base.y + dy)
+				if game.world.can_place(kind, c.x, c.y):
+					return c
+	return Vector2i(-1, -1)
+
+
+# ------------------------------------------------------------ logistics
+
+func _do_logistics(own: Array) -> void:
+	var depot = null
+	var best_d: float = 1e12
+	var hq = game.hq_of(team)
+	if hq == null:
+		return
+	for b in game.world.buildings:
+		if b.alive and b.team == team and b.kind == "depot":
+			var d: float = b.position.distance_to(hq.position)
+			if d < best_d:
+				best_d = d
+				depot = b
+	if depot == null:
+		return
+	for u in own:
+		if u.kind == "truck" and u.route_target == null:
+			u.order_supply_route(depot)
+
+
+# ------------------------------------------------------------ defense
+
+func _do_defense(own: Array, hq) -> void:
+	var threat = null
+	var threat_pos: Vector2 = Vector2.ZERO
+	for e in game.units:
+		if not e.alive or e.team == team or e.garrison != null:
+			continue
+		if not game.unit_visible_to(e, team):
+			continue
+		for b in game.world.buildings:
+			if b.alive and b.team == team and b.dist_to(e.position) < 420.0:
+				threat = e
+				threat_pos = e.position
+				break
+		if threat != null:
+			break
+	if threat == null:
+		return
+	for u in own:
+		if u.kind in ["truck", "engineer", "recon", "fpv", "howitzer", "mlrs", "sniper"]:
+			continue
+		if not u.garrison and u.position.distance_to(threat_pos) < 1100.0:
+			var ot: String = str(u.order.get("type", "idle"))
+			if ot == "idle" or ot == "hold" or ot == "attack_move":
+				u.order_attack(threat)
+
+
+# ------------------------------------------------------------ drones
+
+func _do_drones(own: Array, hq) -> void:
+	_drone_t -= 1.5
+	if _drone_t <= 0.0:
+		_drone_t = 24.0
+		var pool: Dictionary = game.pools[team]
+		if game.prod_queue[team].is_empty() and Data.pool_ok(pool, Data.UNITS["recon"]["cost"]) and _count(own, "recon") < 2:
+			game.queue_build(team, "recon", true)
+	var front: Vector2 = game.front_point(team)
+	for u in own:
+		if u.kind == "recon" and str(u.order.get("type", "idle")) == "idle":
+			var p: Vector2 = front + Vector2(_rng.randf_range(-260, 260), _rng.randf_range(-260, 260))
+			u.order_move(game.world.nearest_free_point(Vector2(clampf(p.x, 100.0, Data.MAP_PX - 100.0), clampf(p.y, 100.0, Data.MAP_PX - 100.0))))
+	_fpv_t -= 1.5
+	if _fpv_t <= 0.0:
+		_fpv_t = 16.0
+		for u in own:
+			if u.kind == "fpv" and str(u.order.get("type", "idle")) == "idle":
+				var best = null
+				var best_d: float = 1e12
+				for e in game.units:
+					if not e.alive or e.team == team or e.role != "veh":
+						continue
+					if not game.unit_visible_to(e, team):
+						continue
+					var d: float = e.position.distance_to(u.position)
+					if d < best_d:
+						best_d = d
+						best = e
+				if best != null:
+					u.order_attack(best)
+		var pool2: Dictionary = game.pools[team]
+		if Data.pool_ok(pool2, Data.UNITS["fpv"]["cost"]) and _count(own, "fpv") < 3 and game.prod_queue[team].size() < 2 and _wave_size >= 5:
+			game.queue_build(team, "fpv", true)
+
+
+# ------------------------------------------------------------ guerrilla warfare
+
+func _do_guerrilla(own: Array, hq) -> void:
+	# manage a running raid
+	if _raid_going:
+		_raid_back_t -= 1.5
+		_raid_units = _raid_units.filter(func(u): return is_instance_valid(u) and u.alive)
+		if _raid_units.is_empty():
+			_raid_going = false
+			return
+		if _raid_back_t <= 0.0:
+			_raid_going = false
+			for u in _raid_units:
+				var ot: String = str(u.order.get("type", "idle"))
+				if ot == "idle" or ot == "hold" or ot == "attack_move" or ot == "move":
+					u.order_move(game.world.nearest_free_point(hq.position + Vector2(_rng.randf_range(-140, 140), _rng.randf_range(-140, 140))), false)
+			_raid_units = []
+		return
+	_raid_t -= 1.5
+	if _raid_t > 0.0:
+		return
+	_raid_t = 55.0
+	# pick a target: a player supply truck, else an isolated player building in AI territory
+	var target_pos: Vector2 = Vector2.ZERO
+	var target_unit = null
+	var best_d: float = 1e12
+	for e in game.units:
+		if not e.alive or e.team == team:
+			continue
+		if e.kind == "truck":
+			var d: float = e.position.distance_to(hq.position)
+			if d < 2600.0 and d < best_d:
+				best_d = d
+				target_unit = e
+				target_pos = e.position
+	if target_unit == null:
+		for b in game.world.buildings:
+			if not b.alive or b.team != team:
+				continue
+			if b.cap_fuel + b.cap_ammo <= 0.0:
+				continue
+			var d2: float = b.position.distance_to(hq.position)
+			if d2 < 1800.0 and d2 < best_d:
+				best_d = d2
+				target_pos = b.position
+	if target_unit == null and best_d > 1e11:
+		return
+	# assemble raiders: up to 2 rifle + 1 sniper + 1 fpv that are idle near home
+	var raiders: Array = []
+	for u in own:
+		if u.garrison != null:
+			continue
+		var ot2: String = str(u.order.get("type", "idle"))
+		if ot2 != "idle" and ot2 != "hold":
+			continue
+		if u.kind == "rifle" and raiders.size() < 2:
+			raiders.append(u)
+		elif u.kind == "sniper":
+			raiders.append(u)
+		elif u.kind == "fpv" and raiders.size() < 4 and target_unit != null:
+			raiders.append(u)
+	if raiders.is_empty():
+		return
+	for u in raiders:
+		if u.kind == "fpv" and target_unit != null:
+			u.order_attack(target_unit)
+		elif u.kind == "sniper":
+			u.order_move(target_pos + Vector2(_rng.randf_range(-160, 160), _rng.randf_range(-160, 160)), true)
+		else:
+			u.order_move(target_pos + Vector2(_rng.randf_range(-90, 90), _rng.randf_range(-90, 90)), true)
+	_raid_units = raiders
+	_raid_going = true
+	_raid_back_t = 34.0
+
+
+# ------------------------------------------------------------ snipers
+
+func _do_snipers(own: Array, hq) -> void:
+	_sniper_t -= 1.5
+	if _sniper_t > 0.0:
+		return
+	_sniper_t = 9.0
+	var front: Vector2 = game.front_point(team)
+	for u in own:
+		if u.kind != "sniper":
+			continue
+		if str(u.order.get("type", "idle")) == "idle" and randi() % 3 == 0:
+			var p: Vector2 = _ambush_spot(front, 9)
+			if p.x >= 0.0:
+				u.order_move(p, false)
+
+
+func _ambush_spot(center: Vector2, radius_tiles: int) -> Vector2:
+	var c0: Vector2i = game.world.cell_of(center)
+	for i in 40:
+		var cx: int = c0.x + _rng.randi_range(-radius_tiles, radius_tiles)
+		var cy: int = c0.y + _rng.randi_range(-radius_tiles, radius_tiles)
+		if not game.world.in_bounds(cx, cy):
+			continue
+		var i2: int = cy * Data.MAPW + cx
+		if game.world.solid[i2] != 0:
+			continue
+		var g: int = game.world.ground[cx + cy * Data.MAPW]
+		var e: int = game.world.elev[i2]
+		if (g == Data.G_FOREST or e != 0) and game.world.bi[i2] == 0:
+			return game.world.tile_center(Vector2i(cx, cy))
+	return Vector2(-1, -1)
+
+
+# ------------------------------------------------------------ expansion
+
+func _do_expand(own: Array, hq) -> void:
+	_expand_t -= 1.5
+	if _expand_t > 0.0:
+		return
+	_expand_t = 8.0
+	var best = null
+	var best_d: float = 1e12
+	for b in game.world.buildings:
+		if not b.alive or b.team == team:
+			continue
+		if b.kind == "hq" or b.kind == "bunker":
+			continue
+		var d: float = b.position.distance_to(hq.position)
+		if d > 3000.0:
+			continue
+		if d < best_d:
+			best_d = d
+			best = b
+	if best == null:
+		return
+	for u in own:
+		if u.kind != "rifle" or u.garrison != null:
+			continue
+		var ot: String = str(u.order.get("type", "idle"))
+		if ot == "idle" or ot == "hold":
+			if _raid_units.has(u):
+				continue
+			u.order_move(best.position + Vector2(_rng.randf_range(-60, 60), _rng.randf_range(-60, 60)), true)
+			return
+
+
+# ------------------------------------------------------------ waves
+
+func _do_waves(own: Array, hq) -> void:
+	if _staging:
+		_stage_t -= 1.5
+		if _stage_t <= 0.0:
+			_staging = false
+			if _stage_target == null or not is_instance_valid(_stage_target) or not _stage_target.alive:
+				_stage_target = _pick_target(hq)
+			if _stage_target != null:
+				var jitter: Vector2 = Vector2(_rng.randf_range(-70, 70), _rng.randf_range(-70, 70))
+				for u in own:
+					if u.kind in ["rifle", "tank", "ifv", "at", "aa"] and u.garrison == null and not _raid_units.has(u):
+						var ot: String = str(u.order.get("type", "idle"))
+						if ot == "idle" or ot == "hold" or ot == "attack_move" or ot == "move":
+							u.order_move(_stage_target.position + jitter, true)
+		return
+	_wave_t -= 1.5
+	if _wave_t > 0.0:
+		return
+	_wave_t = 40.0
+	var army: int = 0
+	for u in own:
+		if u.kind in ["rifle", "tank", "ifv", "at", "aa"] and u.garrison == null and not _raid_units.has(u):
+			army += 1
+	if army < _wave_size:
+		return
+	_stage_target = _pick_target(hq)
+	if _stage_target == null:
+		return
+	_wave_size = mini(_wave_size + 2, 16)
+	_staging = true
+	_stage_t = 11.0
+	var hq_pos: Vector2 = hq.position
+	_stage_pos = hq_pos.lerp(_stage_target.position, 0.45)
+	_stage_pos = game.world.nearest_free_point(_stage_pos)
+	var right: Vector2 = (_stage_target.position - hq_pos).normalized().rotated(PI * 0.5)
+	for i in own.size():
+		var u = own[i]
+		if u.kind in ["rifle", "tank", "ifv", "at", "aa"] and u.garrison == null and not _raid_units.has(u):
+			var ot2: String = str(u.order.get("type", "idle"))
+			if ot2 == "idle" or ot2 == "hold" or ot2 == "attack_move" or ot2 == "move":
+				u.order_move(_stage_pos + right * float((i % 7) - 3) * 46.0 + Vector2(_rng.randf_range(-16, 16), _rng.randf_range(-16, 16)), false)
+
+
+func _pick_target(hq):
+	var best = null
+	var best_score: float = 1e12
+	for b in game.world.buildings:
+		if not b.alive or b.team == team:
+			continue
+		var s: float = 0.0
+		match b.kind:
+			"oil": s = 0.72
+			"factory": s = 0.75
+			"house": s = 0.95
+			"station": s = 0.85
+			"depot": s = 0.8
+			"hq": s = 1.35
+			_: s = 2.0
+		var score: float = b.position.distance_to(hq.position) * s
+		if score < best_score:
+			best_score = score
+			best = b
+	return best

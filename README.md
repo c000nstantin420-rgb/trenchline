@@ -1,0 +1,77 @@
+# TRENCHLINE — Modern Warfare RTS (Godot 4.7 → Web)
+
+Top-down real-time strategy on a 192×192 tile map: supply lines, trenches,
+hills, towns, bridges, drones and a logistics-hungry OPFOR commander.
+
+**Play:** https://c000nstantin420-rgb.github.io/trenchline/
+
+## What is in it
+
+- **Two towns, eleven objectives, one winner.** Hold oil derricks, ammo plants,
+  rail stations and the majority of houses in ALDENHOF / STEINBACH to earn
+  victory points (first to 100 wins). Or storm / capture the enemy HQ.
+- **Logistics is the game.** Vehicles burn fuel, guns burn ammo. HQ, stations and
+  rail-linked depots refill from the pool; forward depots only get stock from
+  supply trucks you route (right-click own depot with a truck selected) or a rail
+  line your engineers lay from HQ. Cut the line and the enemy stalls.
+- **12 unit types.** Rifle squad, sniper team, engineers, AT team, MBT, IFV
+  (transports a squad), supply truck, howitzer, MLRS, recon drone, FPV strike
+  drone, AA truck.
+- **Snipers & stealth.** Sniper teams and AT teams are concealed — invisible and
+  untargetable until they fire or an enemy comes within 130 px (recon drones
+  detect hidden troops from 200 px; forests hide troops from drones beyond
+  5 tiles and from ground LOS beyond 2). Snipers gain +30 % range and +35 %
+  vision on hills (high ground).
+- **Urban vs open combat.** Town rubble gives infantry 0.72 cover (grass 1.0),
+  absorbs 20 % of blast damage, halves vehicle speed, buildings block LOS and
+  can be garrisoned (infantry fights from inside, +15 % range, hard to hit).
+- **Terrain is an actor.** Engineers drag-dig trench lines (0.30 direct damage
+  to infantry inside), lay rail, build bridges, depots, bunkers — and demolish
+  bridge spans (units standing on them go down).
+- **Artillery needs a spotter.** Howitzer (155 mm, 20 s reload) and MLRS (6-rocket
+  salvo) fire only at targets someone on the team can see; without a spotter the
+  shell scatters 60–190 px. Drone spotting is the intended play.
+- **AI commander.** OPFOR expands to objectives, runs truck logistics, digs
+  trenches, rebuilds blown bridges, keeps snipers in forest/hill ambush posts,
+  sends guerrilla raids after your supply trucks, stages combined-arms waves at
+  a forward point before assaulting, and keeps recon drones over the front.
+- **You fight the fog.** Per-team visibility grid, fog-of-war shader and minimap
+  fog; hidden units are drawn only when actually detected.
+
+## Controls
+
+Desktop: `WASD`/edge pan · wheel zoom · left-drag box select · right-click order
+· `A` attack-move · `H` hold · `S` stop · `B` build menu · `T` trench · `R` rail
+· `G` bridge · `X` demolish · `D` depot · `K` bunker · `Ctrl+1–9` groups ·
+`Space` pause · `Esc` cancel. Right-click ground with artillery = fire mission;
+right-click own building with infantry = garrison; right-click own depot with a
+truck = automatic supply route.
+
+Touch: drag box-select, tap select/execute, two fingers pan + pinch zoom, mode
+buttons in the bottom bar, tap minimap to jump.
+
+## Build & test
+
+```bash
+# rules test (headless, 68 assertions)
+godot --headless --path src --script tests/selftest.gd
+# web export
+godot --headless --path src --import
+godot --headless --path src --export-release "Web" index.html
+```
+
+Single-threaded Web export (`variant/thread_support=false`) — runs on plain
+GitHub Pages with no COOP/COEP headers.
+
+## Layout
+
+- `src/scripts/data.gd` — every unit/building/weapon number
+- `src/scripts/world.gd` — 192×192 map, terrain/elevation/struct grids, A* grid
+- `src/scripts/unit.gd` — unit state machine (orders, stealth, logistics)
+- `src/scripts/game.gd` — simulation root: combat, supply, capture, VP, input
+- `src/scripts/ai.gd` — OPFOR commander
+- `src/scripts/fog.gd` — visibility grids + fog shader
+- `src/scripts/art.gd` — all textures procedurally generated at boot
+- `src/scripts/audio.gd` — all sounds synthesised into WAV at boot
+- `src/scripts/hud.gd` — HUD, minimap, menus
+- `src/tests/selftest.gd` — headless rules suite (68 assertions)

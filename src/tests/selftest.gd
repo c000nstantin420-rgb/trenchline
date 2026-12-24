@@ -433,6 +433,60 @@ func _run() -> void:
 	ok(world.is_solid_cell(bcell), "collapsed span blocks the crossing again")
 	ok((not is_instance_valid(on_bridge)) or (not on_bridge.alive) or on_bridge.hp < on_bridge.max_hp, "unit on the bridge was hurt by the collapse")
 
+	# ---------------------------------------------------------- E1. real heightmap 0..4
+	clear_units()
+	var lvl_count: Array = [0, 0, 0, 0, 0]
+	for e in world.elev:
+		if int(e) <= 4:
+			lvl_count[int(e)] += 1
+	ok(lvl_count[3] > 0 or lvl_count[4] > 0, "hill crests reach level 3-4", str(lvl_count))
+	ok(lvl_count[1] > 0 and lvl_count[2] > 0, "hills have slope rings L1/L2", str(lvl_count))
+
+	# ---------------------------------------------------------- E2. ridges block LOS, levels scale bonuses
+	var r0 := Vector2i(-1, -1)
+	for yy in range(150, 170):
+		for xx in range(20, 60):
+			if r0.x >= 0:
+				break
+			var clean: bool = true
+			for k in 5:
+				if world.ground_at(xx + k, yy) != Data.G_GRASS or world.elev_at(xx + k, yy) != 0 or world.strct_at(xx + k, yy) != 0 or world.bi[yy * Data.MAPW + xx + k] != 0:
+					clean = false
+					break
+			if clean:
+				r0 = Vector2i(xx, yy)
+		if r0.x >= 0:
+			break
+	ok(r0.x >= 0, "flat 5-cell line found", str(r0))
+	var a_c: Vector2i = r0
+	var b_c: Vector2i = Vector2i(r0.x + 4, r0.y)
+	var m_c: Vector2i = Vector2i(r0.x + 2, r0.y)
+	ok(world.los(a_c, b_c), "flat ground: LOS clear")
+	var e_save: int = world.elev_at(m_c.x, m_c.y)
+	world.elev[m_c.y * Data.MAPW + m_c.x] = 3
+	ok(not world.los(a_c, b_c), "ridge crest blocks LOS between low cells")
+	world.elev[b_c.y * Data.MAPW + b_c.x] = 3
+	ok(world.los(a_c, b_c), "observer on high ground sees over the ridge")
+	world.elev[m_c.y * Data.MAPW + m_c.x] = 0
+	ok(world.los(a_c, b_c), "higher observer sees over low ground")
+	world.elev[b_c.y * Data.MAPW + b_c.x] = 0
+	world.elev[m_c.y * Data.MAPW + m_c.x] = e_save
+	var v1_u = mk("sniper", 0, world.tile_center(a_c))
+	world.elev[a_c.y * Data.MAPW + a_c.x] = 1
+	var v1: float = v1_u.vision_px()
+	world.elev[a_c.y * Data.MAPW + a_c.x] = 4
+	var v4: float = v1_u.vision_px()
+	world.elev[a_c.y * Data.MAPW + a_c.x] = 0
+	var v0: float = v1_u.vision_px()
+	ok(v1 > v0 + 50.0 and v4 > v1 + 50.0, "vision scales with elevation level", "%.0f / %.0f / %.0f" % [v0, v1, v4])
+	world.elev[a_c.y * Data.MAPW + a_c.x] = 2
+	var r2: float = v1_u.max_weapon_range()
+	world.elev[a_c.y * Data.MAPW + a_c.x] = 4
+	var r4: float = v1_u.max_weapon_range()
+	world.elev[a_c.y * Data.MAPW + a_c.x] = 0
+	ok(r4 > r2 + 40.0 and r2 > 600.0, "sniper range scales with elevation level", "L2 %.0f L4 %.0f" % [r2, r4])
+	ok(is_equal_approx(v1_u.soldiers[0].range_px(), 560.0), "soldier range back to normal off the hill", "%.0f" % v1_u.soldiers[0].range_px())
+
 	# ---------------------------------------------------------- S1. individual soldiers exist & sync
 	clear_units()
 	var sq1 = mk("rifle", 0, near(Vector2(120, -150)))

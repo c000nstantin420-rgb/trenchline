@@ -17,6 +17,7 @@ var mini_tex: ImageTexture = null
 var material: ShaderMaterial = null
 var rect: ColorRect = null
 var acc: float = 0.0
+var ver: int = 0
 
 
 func _init() -> void:
@@ -128,6 +129,7 @@ func refresh_tex() -> void:
 	big.resize(Data.MAPW * 2, Data.MAPH * 2, Image.INTERPOLATE_BILINEAR)
 	tex.update(big)
 	mini_tex.update(mini_img)
+	ver += 1
 
 
 func visible_at(team: int, cell: Vector2i) -> bool:

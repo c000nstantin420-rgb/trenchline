@@ -38,6 +38,31 @@ hills, towns, bridges, drones and a logistics-hungry OPFOR commander.
 - **You fight the fog.** Per-team visibility grid, fog-of-war shader and minimap
   fog; hidden units are drawn only when actually detected.
 
+## 3D view (Round 3)
+
+- **Real 3D rendering** (Godot 4.7 Compatibility/GLES3, works in WebGL2): terrain is a
+  heightmap mesh built from the 192×192 grid (8×8 chunks of 24 tiles, SurfaceTool mesh,
+  tile-atlas UVs), drawn with a perspective Camera3D at 50° pitch, sun with dynamic
+  shadows, sky-less dark environment.
+- **Real elevation, levels 0–4**: hills are generated as blobs with crest level 4 and
+  slope rings 1–3 (not a binary flag any more). Corner heights are averaged over the four
+  surrounding cells → smooth slopes. Trench cells are recessed 0.17 tiles deep, bridges
+  sit 0.05 above the water plane, water follows the basin.
+- **Elevation matters in the sim**: ridges block line of sight when an intermediate cell
+  is higher than both endpoints; vision is ×(1.25 + 0.05·(level−1)), sniper range is
+  ×(1.20 + 0.05·(level−1)); movement ×0.9 on any hill cell.
+- **Rendered 3D content**: vehicles as multi-box/mesh models (tank, IFV, truck, howitzer,
+  MLRS, AA, recon + FPV quadrotors with rotors, hover altitude + sun shadow), buildings as
+  kind-specific models (house with pitched roof/door/windows/chimney, HQ with radar dish,
+  derrick, chimneys, wall-top team stripe), soldiers as billboard quads (one per man, own
+  weapon texture, per-soldier visibility), forest as a MultiMesh of ~1450 low-poly pines.
+- **Fog of war in 3D**: the terrain and trees are shaded by a spatial shader sampling a
+  384×384 fog texture (visible / explored / unknown), updated from the per-team visibility
+  grids. Overlays (selection rings, HP/fuel/ammo bars, drag box, tile ghosts, tracers,
+  explosions, arcs, smoke) are projected from world px through Camera3D on a 2D CanvasLayer.
+- **Dynamic terrain**: trench/rail/bridge changes mark cells dirty; only the affected
+  24×24 chunk is rebuilt.
+
 ## Controls
 
 Desktop: `WASD`/edge pan · wheel zoom · left-drag box select · right-click order
@@ -74,4 +99,6 @@ GitHub Pages with no COOP/COEP headers.
 - `src/scripts/art.gd` — all textures procedurally generated at boot
 - `src/scripts/audio.gd` — all sounds synthesised into WAV at boot
 - `src/scripts/hud.gd` — HUD, minimap, menus
-- `src/tests/selftest.gd` — headless rules suite (68 assertions)
+- `src/scripts/view3d.gd` — 3D terrain/chunk mesh, fog shader, buildings, vehicles, soldiers, trees, camera
+- `src/scripts/fx.gd` — projected overlay & effects (tracers, explosions, bars, ghosts)
+- `src/tests/selftest.gd` — headless rules suite (102 assertions)

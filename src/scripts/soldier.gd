@@ -63,7 +63,8 @@ func on_hill() -> bool:
 func range_px() -> float:
 	var r: float = float(w.get("range", 100.0))
 	if wclass == "sniper" and on_hill():
-		r *= Data.HILL_SNIPER_RANGE
+		var e: int = game.world.elev_at(position.x / 32, position.y / 32)
+		r *= 1.0 + (Data.HILL_SNIPER_BASE - 1.0) + Data.HILL_SNIPER_STEP * float(maxi(e - 1, 0))
 	if squad != null and squad.garrison != null:
 		r *= Data.GARRISON_RANGE
 	return r

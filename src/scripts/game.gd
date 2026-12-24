@@ -11,6 +11,7 @@ const AudioScript = preload("res://scripts/audio.gd")
 const AiScript = preload("res://scripts/ai.gd")
 const HudScript = preload("res://scripts/hud.gd")
 const SoldierLayerScript = preload("res://scripts/soldier_layer.gd")
+const View3dScript = preload("res://scripts/view3d.gd")
 
 const SIM_DT := 1.0 / 30.0
 const TS := 32
@@ -74,6 +75,8 @@ var _touch_dist: float = 0.0
 var _touch_valid: bool = false
 var _menu_help: bool = false
 var _web_t: float = 0.0
+var view3d = null
+var drag_now_px: Vector2 = Vector2.ZERO
 
 
 func _web_status(delta: float) -> void:
@@ -88,7 +91,7 @@ func _web_status(delta: float) -> void:
 		"fps": int(Engine.get_frames_per_second()), "winner": winner,
 		"vp0": snappedf(float(vp[0]), 0.1), "vp1": snappedf(float(vp[1]), 0.1),
 		"kills0": int(stats.get("kills", [0, 0])[0]), "pools": [int(pools[0]["fuel"]), int(pools[0]["ammo"])],
-		"soldiers": soldiers.size(),
+		"soldiers": soldiers.size(), "view3d": view3d != null,
 	}
 	JavaScriptBridge.eval("window.__tl = " + JSON.stringify(d) + ";")
 
@@ -102,19 +105,23 @@ func _ready() -> void:
 	camera.limit_bottom = int(Data.MAP_PX)
 	camera.position_smoothing_enabled = false
 	add_child(camera)
-	camera.make_current()
 
 	world = WorldScript.new()
 	add_child(world)
 	world.build()
+	world.visible = false
+
+	view3d = View3dScript.new()
+	view3d.game = self
+	add_child(view3d)
+	view3d.build_world()
 
 	fx = FxScript.new()
-	add_child(fx)
-
-	var sl = SoldierLayerScript.new()
-	sl.game = self
-	sl.z_index = 5
-	add_child(sl)
+	fx.view = view3d
+	var fxl := CanvasLayer.new()
+	fxl.layer = 0
+	add_child(fxl)
+	fxl.add_child(fx)
 
 	fog = FogScript.new()
 	world.add_child(fog.rect)
@@ -214,7 +221,10 @@ func spawn_unit(kind: String, team: int, pos: Vector2):
 
 func _process(delta: float) -> void:
 	_camera_update(delta)
-	mouse_world = get_global_mouse_position()
+	if view3d != null:
+		mouse_world = view3d.screen_to_world(get_viewport().get_mouse_position())
+	else:
+		mouse_world = get_global_mouse_position()
 	if state == "play" and not paused and not manual_sim:
 		_acc += delta * sim_speed
 		var steps: int = 0
@@ -1231,6 +1241,31 @@ func _play_ack(u) -> void:
 		fx.float_text(u.position + Vector2(0, -22.0), line, Color(0.75, 0.92, 1.0))
 
 
+func _screen_world(sp: Vector2) -> Vector2:
+	if view3d != null:
+		return view3d.screen_to_world(sp)
+	return get_canvas_transform().affine_inverse() * sp
+
+
+func _box_select_screen(srect: Rect2, add: bool) -> void:
+	if not add:
+		sel = []
+		sel_bld = null
+	for u in units:
+		if not u.alive or u.team != 0 or u.in_transport != null or u.garrison != null:
+			continue
+		var hit: bool = srect.has_point(view3d.world_to_screen(u.position, 0.3))
+		if not hit and u.role == "inf":
+			for sd in u.soldiers:
+				if sd.alive and srect.has_point(view3d.world_to_screen(sd.position, 0.25)):
+					hit = true
+					break
+		if hit and not sel.has(u):
+			sel.append(u)
+	if sel.size() > 0:
+		audio.play("select", Vector2.ZERO, -12.0)
+
+
 func _box_select(rect: Rect2, add: bool) -> void:
 	if not add:
 		sel = []
@@ -1489,7 +1524,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		return
 	if event is InputEventMouseButton:
 		var mb: InputEventMouseButton = event
-		var wp: Vector2 = get_canvas_transform().affine_inverse() * mb.position
+		var wp: Vector2 = _screen_world(mb.position)
 		if mb.button_index == MOUSE_BUTTON_WHEEL_UP and mb.pressed:
 			_zoom_at(1.12, wp)
 		elif mb.button_index == MOUSE_BUTTON_WHEEL_DOWN and mb.pressed:
@@ -1505,16 +1540,24 @@ func _unhandled_input(event: InputEvent) -> void:
 					drag_start = wp
 					drag_now = wp
 					drag_start_px = mb.position
+					drag_now_px = mb.position
 			else:
 				if mode in ["trench", "rail", "bridge"]:
 					_mode_click_release(wp)
 				elif dragging:
 					dragging = false
-					var rect: Rect2 = Rect2(drag_start, drag_now - drag_start).abs()
-					if rect.size.x > 8.0 or rect.size.y > 8.0:
-						_box_select(rect, mb.shift_pressed)
+					if view3d != null:
+						var srect: Rect2 = Rect2(drag_start_px, drag_now_px - drag_start_px).abs()
+						if srect.size.x > 8.0 or srect.size.y > 8.0:
+							_box_select_screen(srect, mb.shift_pressed)
+						else:
+							_select_at(wp, mb.shift_pressed)
 					else:
-						_select_at(wp, mb.shift_pressed)
+						var rect: Rect2 = Rect2(drag_start, drag_now - drag_start).abs()
+						if rect.size.x > 8.0 or rect.size.y > 8.0:
+							_box_select(rect, mb.shift_pressed)
+						else:
+							_select_at(wp, mb.shift_pressed)
 		elif mb.button_index == MOUSE_BUTTON_RIGHT and mb.pressed:
 			if mode != "":
 				mode = ""
@@ -1524,10 +1567,11 @@ func _unhandled_input(event: InputEvent) -> void:
 			_order_at(wp, false)
 	elif event is InputEventMouseMotion:
 		var mm: InputEventMouseMotion = event
-		var wp2: Vector2 = get_canvas_transform().affine_inverse() * mm.position
+		var wp2: Vector2 = _screen_world(mm.position)
 		mouse_world = wp2
 		if dragging:
 			drag_now = wp2
+			drag_now_px = mm.position
 		if mm.button_mask & MOUSE_BUTTON_MASK_MIDDLE:
 			cam_target -= mm.relative / cam_zoom
 			_clamp_cam()
@@ -1636,8 +1680,12 @@ func _input(event: InputEvent) -> void:
 func _zoom_at(f: float, wp: Vector2) -> void:
 	var before: Vector2 = wp
 	cam_zoom = clampf(cam_zoom * f, 0.45, 1.9)
-	var after: Vector2 = cam_target + (before - cam_target) / f
-	cam_target += before - after
+	if view3d != null:
+		var after: Vector2 = _screen_world(get_viewport().get_mouse_position())
+		cam_target += before - after
+	else:
+		var after2: Vector2 = cam_target + (before - cam_target) / f
+		cam_target += before - after2
 	_clamp_cam()
 
 
@@ -1731,22 +1779,22 @@ func _update_overlays() -> void:
 				continue
 		var top: Vector2 = u.position + Vector2(0, -u.radius - 13.0)
 		var col: Color = Color(0.35, 0.9, 0.45) if u.team == 0 else Color(0.95, 0.4, 0.3)
-		bars.append({"pos": top, "w": 26.0, "frac": u.hp / u.max_hp, "col": col})
+		bars.append({"pos": top, "anchor": u.position, "dy": 0.0, "w": 26.0, "frac": u.hp / u.max_hp, "col": col})
 		if is_sel and u.max_fuel > 0.0:
-			bars.append({"pos": top + Vector2(0, 4.0), "w": 26.0, "frac": u.fuel / u.max_fuel, "col": Color(1.0, 0.8, 0.3)})
+			bars.append({"pos": top + Vector2(0, 4.0), "anchor": u.position, "dy": 7.0, "w": 26.0, "frac": u.fuel / u.max_fuel, "col": Color(1.0, 0.8, 0.3)})
 		if is_sel and u.max_ammo > 0.0:
-			bars.append({"pos": top + Vector2(0, 8.0), "w": 26.0, "frac": u.ammo / u.max_ammo, "col": Color(0.55, 0.85, 1.0)})
+			bars.append({"pos": top + Vector2(0, 8.0), "anchor": u.position, "dy": 14.0, "w": 26.0, "frac": u.ammo / u.max_ammo, "col": Color(0.55, 0.85, 1.0)})
 		if is_sel and u.max_battery > 0.0:
-			bars.append({"pos": top + Vector2(0, 8.0), "w": 26.0, "frac": maxf(0.0, u.battery / u.max_battery), "col": Color(0.85, 0.95, 0.4)})
+			bars.append({"pos": top + Vector2(0, 8.0), "anchor": u.position, "dy": 21.0, "w": 26.0, "frac": maxf(0.0, u.battery / u.max_battery), "col": Color(0.85, 0.95, 0.4)})
 		var ot: String = str(u.order.get("type", "idle"))
 		if ot == "work":
 			var jd: Dictionary = Data.ENG_JOBS.get(str(u.order.get("job", "trench")), {})
 			var fr: float = float(u.order.get("prog", 0.0)) / maxf(float(jd.get("time", 1.0)), 0.01)
-			bars.append({"pos": top + Vector2(0, -8.0), "w": 26.0, "frac": fr, "col": Color(1.0, 0.72, 0.25)})
+			bars.append({"pos": top + Vector2(0, -8.0), "anchor": u.position, "dy": -9.0, "w": 26.0, "frac": fr, "col": Color(1.0, 0.72, 0.25)})
 		elif ot == "build":
 			var bd: Dictionary = Data.BUILDINGS.get(str(u.order.get("bkind", "depot")), {})
 			var fr2: float = float(u.order.get("prog", 0.0)) / maxf(float(bd.get("build_time", 20.0)), 0.01)
-			bars.append({"pos": top + Vector2(0, -8.0), "w": 26.0, "frac": fr2, "col": Color(1.0, 0.72, 0.25)})
+			bars.append({"pos": top + Vector2(0, -8.0), "anchor": u.position, "dy": -9.0, "w": 26.0, "frac": fr2, "col": Color(1.0, 0.72, 0.25)})
 		if u.order.get("type", "") == "work" or u.order.get("type", "") == "build":
 			# progress bar even if not selected/damaged
 			if not (is_sel or dmgd):
@@ -1763,11 +1811,15 @@ func _update_overlays() -> void:
 		var jd2: Dictionary = Data.ENG_JOBS.get(str(u.order.get("job", "")), {}) if ot2 == "work" else Data.BUILDINGS.get(str(u.order.get("bkind", "")), {})
 		var tt: float = float(jd2.get("time", jd2.get("build_time", 1.0)))
 		var top2: Vector2 = u.position + Vector2(0, -u.radius - 22.0)
-		bars.append({"pos": top2, "w": 24.0, "frac": float(u.order.get("prog", 0.0)) / maxf(tt, 0.01), "col": Color(1.0, 0.72, 0.25)})
+		bars.append({"pos": top2, "anchor": u.position, "dy": -9.0, "w": 24.0, "frac": float(u.order.get("prog", 0.0)) / maxf(tt, 0.01), "col": Color(1.0, 0.72, 0.25)})
 	fx.sel_rings = rings
 	fx.hp_bars = bars
 	# drag box
-	if dragging:
+	if dragging and view3d != null:
+		var rect3: Rect2 = Rect2(drag_start_px, drag_now_px - drag_start_px).abs()
+		fx.drag_on = rect3.size.x > 8.0 or rect3.size.y > 8.0
+		fx.drag_rect = rect3
+	elif dragging:
 		var rect: Rect2 = Rect2(drag_start, drag_now - drag_start).abs()
 		fx.drag_on = rect.size.x > 8.0 or rect.size.y > 8.0
 		fx.drag_rect = rect

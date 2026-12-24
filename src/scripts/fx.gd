@@ -1,5 +1,7 @@
 extends Node2D
-## Fx.gd — all transient effects + selection/health overlays in one _draw pass.
+## Fx.gd — transient effects + selection/health overlays, projected world→screen through View3d.
+
+var view = null
 
 var tracers: Array = []
 var explosions: Array = []
@@ -20,7 +22,7 @@ var _font: Font = null
 
 
 func _ready() -> void:
-	z_index = 30
+	z_index = 0
 	_font = ThemeDB.fallback_font
 
 
@@ -34,7 +36,7 @@ func explosion(pos: Vector2, radius: float, big: bool = false) -> void:
 	explosions.append({"pos": pos, "r": radius, "t": 0.0, "dur": 0.5 if big else 0.38, "big": big})
 	if big:
 		for i in 3:
-			smoke(pos + Vector2(randf_range(-10, 10), randf_range(-10, 10)), 0.0)
+			smoke(pos + Vector2(randf_range(-10, 10), randf_range(-10, 10)), 1.6, 10.0)
 	if explosions.size() > 60:
 		explosions.pop_front()
 
@@ -60,117 +62,121 @@ func float_text(pos: Vector2, txt: String, col: Color = Color(1, 1, 1)) -> void:
 
 
 func _process(dt: float) -> void:
-	var i: int = tracers.size() - 1
-	while i >= 0:
-		tracers[i]["t"] = float(tracers[i]["t"]) + dt
-		if float(tracers[i]["t"]) >= float(tracers[i]["dur"]):
-			tracers.remove_at(i)
-		i -= 1
-	i = explosions.size() - 1
-	while i >= 0:
-		explosions[i]["t"] = float(explosions[i]["t"]) + dt
-		if float(explosions[i]["t"]) >= float(explosions[i]["dur"]):
-			explosions.remove_at(i)
-		i -= 1
-	i = arcs.size() - 1
-	while i >= 0:
-		arcs[i]["t"] = float(arcs[i]["t"]) + dt
-		if float(arcs[i]["t"]) >= float(arcs[i]["dur"]):
-			arcs.remove_at(i)
-		i -= 1
-	i = smokes.size() - 1
-	while i >= 0:
-		smokes[i]["t"] = float(smokes[i]["t"]) + dt
-		if float(smokes[i]["t"]) >= float(smokes[i]["dur"]):
-			smokes.remove_at(i)
-		i -= 1
-	i = rings.size() - 1
-	while i >= 0:
-		rings[i]["t"] = float(rings[i]["t"]) + dt
-		if float(rings[i]["t"]) >= float(rings[i]["dur"]):
-			rings.remove_at(i)
-		i -= 1
-	i = texts.size() - 1
-	while i >= 0:
-		texts[i]["t"] = float(texts[i]["t"]) + dt
-		if float(texts[i]["t"]) >= float(texts[i]["dur"]):
-			texts.remove_at(i)
-		i -= 1
+	for arr in [tracers, explosions, arcs, smokes, rings, texts]:
+		var i: int = arr.size() - 1
+		while i >= 0:
+			arr[i]["t"] = float(arr[i]["t"]) + dt
+			if float(arr[i]["t"]) >= float(arr[i]["dur"]):
+				arr.remove_at(i)
+			i -= 1
 	queue_redraw()
 
 
+# ------------------------------------------------------------ projection helpers
+
+func _p(wpos: Vector2, lift: float = 0.0) -> Vector2:
+	return view.world_to_screen(wpos, lift)
+
+
+func _circ(wpos: Vector2, r_px: float, n: int = 18) -> PackedVector2Array:
+	var pts := PackedVector2Array()
+	for k in n:
+		var a: float = TAU * float(k) / float(n)
+		pts.append(view.world_to_screen(wpos + Vector2(cos(a), sin(a)) * r_px, 0.04))
+	return pts
+
+
+func _circ_line(wpos: Vector2, r_px: float, col: Color, w: float, n: int = 20) -> void:
+	var pts: PackedVector2Array = _circ(wpos, r_px, n)
+	pts.append(pts[0])
+	draw_polyline(pts, col, w, true)
+
+
 func _draw() -> void:
+	if view == null:
+		return
 	for tr in tracers:
 		var k: float = float(tr["t"]) / float(tr["dur"])
 		var a: Color = tr["col"]
 		a.a = 1.0 - k
-		draw_line(tr["a"], tr["b"], a, float(tr["w"]), true)
+		var pa: Vector2 = _p(tr["a"], 0.45)
+		var pb: Vector2 = _p(tr["b"], 0.45)
+		draw_line(pa, pb, a, float(tr["w"]), true)
 		if float(tr["w"]) >= 2.0:
-			draw_circle(tr["b"], 2.5, Color(1.0, 0.8, 0.4, (1.0 - k) * 0.9))
+			draw_circle(pb, 2.5, Color(1.0, 0.8, 0.4, (1.0 - k) * 0.9))
 	for ex in explosions:
 		var k2: float = float(ex["t"]) / float(ex["dur"])
 		var p: Vector2 = ex["pos"]
 		var rr: float = float(ex["r"])
 		var rad: float = rr * (0.35 + 0.65 * sqrt(k2))
-		draw_circle(p, rad, Color(1.0, 0.5, 0.12, 0.50 * (1.0 - k2)))
-		draw_circle(p, rad * 0.58, Color(1.0, 0.82, 0.38, 0.62 * (1.0 - k2)))
+		draw_colored_polygon(_circ(p, rad, 16), Color(1.0, 0.5, 0.12, 0.50 * (1.0 - k2)))
+		draw_colored_polygon(_circ(p, rad * 0.58, 14), Color(1.0, 0.82, 0.38, 0.62 * (1.0 - k2)))
 		if k2 > 0.25:
-			draw_circle(p, rad * 0.9, Color(0.12, 0.12, 0.12, 0.35 * (1.0 - k2)))
+			draw_colored_polygon(_circ(p, rad * 0.9, 14), Color(0.12, 0.12, 0.12, 0.35 * (1.0 - k2)))
 	for ar in arcs:
 		var k3: float = float(ar["t"]) / float(ar["dur"])
 		var a2: Vector2 = ar["from"]
 		var b2: Vector2 = ar["to"]
 		var h: float = minf(a2.distance_to(b2) * 0.22, 260.0)
-		var pts: Array = []
 		var n: int = 14
+		var last: Vector2 = Vector2.ZERO
+		var any: bool = false
 		for s in n + 1:
 			var u: float = float(s) / float(n)
 			if u > k3:
 				break
-			pts.append(a2.lerp(b2, u) + Vector2(0, -sin(u * PI) * h))
-		for q in range(0, pts.size(), 2):
-			draw_circle(pts[q], 1.6, Color(1.0, 0.85, 0.5, 0.35))
-		if pts.size() > 0:
-			draw_circle(pts[pts.size() - 1], 2.6, Color(1.0, 0.95, 0.7, 0.95))
+			var wp: Vector2 = a2.lerp(b2, u)
+			var sp: Vector2 = _p(wp, 0.12 + sin(u * PI) * h / 32.0)
+			last = sp
+			any = true
+			if s % 2 == 0:
+				draw_circle(sp, 1.8, Color(1.0, 0.85, 0.5, 0.4))
+		if any:
+			draw_circle(last, 2.8, Color(1.0, 0.95, 0.7, 0.95))
 	for sm in smokes:
 		var k4: float = float(sm["t"]) / float(sm["dur"])
 		var c: Color = sm["col"]
 		c.a = float(sm["col"].a) * (1.0 - k4)
-		draw_circle(sm["pos"] + Vector2(0, -18.0 * k4), float(sm["r0"]) * (1.0 + k4 * 1.6), c)
+		var sp2: Vector2 = _p(sm["pos"], 0.15 + 1.2 * k4)
+		var sc: float = view.screen_scale(sm["pos"])
+		draw_circle(sp2, maxf(1.5, float(sm["r0"]) * sc * (1.0 + k4 * 1.6)), c)
 	for rg in rings:
 		var k5: float = float(rg["t"]) / float(rg["dur"])
 		var c2: Color = rg["col"]
 		c2.a = 1.0 - k5
-		draw_arc(rg["pos"], float(rg["r"]), 0.0, TAU, 28, c2, 2.0, true)
+		_circ_line(rg["pos"], float(rg["r"]), c2, 2.0, 22)
 	for tx in texts:
 		var k6: float = float(tx["t"]) / float(tx["dur"])
 		var c3: Color = tx["col"]
 		c3.a = 1.0 - k6
-		var p3: Vector2 = tx["pos"] + Vector2(0, -22.0 * k6)
-		draw_string(_font, p3, str(tx["txt"]), HORIZONTAL_ALIGNMENT_LEFT, -1, 13, c3)
+		var sp3: Vector2 = _p(tx["pos"], 0.6 + 0.9 * k6)
+		draw_string(_font, sp3, str(tx["txt"]), HORIZONTAL_ALIGNMENT_LEFT, -1, 13, c3)
 
 	for sr in sel_rings:
-		draw_arc(sr["pos"], float(sr["r"]), 0.0, TAU, 26, sr["col"], 2.0, true)
+		_circ_line(sr["pos"], float(sr["r"]), sr["col"], 2.0, 26)
 	for hb in hp_bars:
-		var bp: Vector2 = hb["pos"]
+		if not hb.has("anchor"):
+			continue
+		var sp4: Vector2 = _p(hb["anchor"], 0.55)
 		var bw: float = float(hb["w"])
+		var bp: Vector2 = Vector2(sp4.x, sp4.y + float(hb.get("dy", 0.0)) - 18.0)
 		draw_rect(Rect2(bp.x - bw * 0.5 - 1.0, bp.y - 1.0, bw + 2.0, 5.0), Color(0.04, 0.05, 0.06, 0.85))
 		var frac: float = clampf(float(hb["frac"]), 0.0, 1.0)
 		draw_rect(Rect2(bp.x - bw * 0.5, bp.y, bw * frac, 3.0), hb["col"])
-		if hb.has("w2"):
-			var frac2: float = clampf(float(hb["frac2"]), 0.0, 1.0)
-			draw_rect(Rect2(bp.x - bw * 0.5, bp.y + 4.0, bw * frac2, 2.0), hb["col2"])
-			if hb.has("frac3"):
-				draw_rect(Rect2(bp.x - bw * 0.5, bp.y + 7.0, bw * clampf(float(hb["frac3"]), 0.0, 1.0), 2.0), hb["col3"])
 	if drag_on:
 		draw_rect(drag_rect, Color(0.3, 0.85, 1.0, 0.10), true)
 		draw_rect(drag_rect, Color(0.3, 0.85, 1.0, 0.55), false, 1.5)
 	if not ghost.is_empty():
-		var gtex: Texture2D = ghost.get("tex", null)
 		var grect: Rect2 = ghost.get("rect", Rect2())
 		var ok: bool = ghost.get("ok", true)
-		if gtex != null:
-			draw_texture_rect(gtex, grect, false, Color(1, 1, 1, 0.62) if ok else Color(1, 0.35, 0.3, 0.5))
-		draw_rect(grect, Color(0.35, 0.95, 0.5, 0.8) if ok else Color(1.0, 0.3, 0.25, 0.85), false, 2.0)
+		var cols := Color(0.35, 0.95, 0.5) if ok else Color(1.0, 0.3, 0.25)
+		var p1: Vector2 = grect.position
+		var p2: Vector2 = Vector2(grect.end.x, grect.position.y)
+		var p3: Vector2 = grect.end
+		var p4: Vector2 = Vector2(grect.position.x, grect.end.y)
+		var poly := PackedVector2Array([_p(p1, 0.05), _p(p2, 0.05), _p(p3, 0.05), _p(p4, 0.05)])
+		draw_colored_polygon(poly, Color(cols.r, cols.g, cols.b, 0.26))
+		var loop := PackedVector2Array([poly[0], poly[1], poly[2], poly[3], poly[0]])
+		draw_polyline(loop, Color(cols.r, cols.g, cols.b, 0.85), 2.0, true)
 	if not hover.is_empty():
-		draw_arc(hover["pos"], float(hover["r"]), 0.0, TAU, 20, hover["col"], 1.5, true)
+		_circ_line(hover["pos"], float(hover["r"]), hover["col"], 1.6, 20)

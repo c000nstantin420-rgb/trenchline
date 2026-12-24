@@ -94,6 +94,8 @@ func setup(g, k: String, t: int, pos: Vector2) -> void:
 
 
 func _build_visuals() -> void:
+	if game != null and game.view3d != null:
+		return
 	shadow = Sprite2D.new()
 	shadow.texture = Art.shadow_tex()
 	var sc: float = radius * 2.8 / 64.0
@@ -249,15 +251,18 @@ func on_hill() -> bool:
 
 func vision_px() -> float:
 	var v: float = float(def.get("vision", 240.0))
-	if on_hill():
-		v *= Data.HILL_VISION_MULT
+	var e: int = game.world.elev_at(position.x / 32, position.y / 32)
+	if e > 0:
+		v *= 1.0 + (Data.HILL_VISION_BASE - 1.0) + Data.HILL_VISION_STEP * float(e - 1)
 	return v
 
 
 func range_mult() -> float:
 	var m: float = 1.0
-	if kind == "sniper" and on_hill():
-		m *= Data.HILL_SNIPER_RANGE
+	if kind == "sniper":
+		var e: int = game.world.elev_at(position.x / 32, position.y / 32)
+		if e > 0:
+			m *= 1.0 + (Data.HILL_SNIPER_BASE - 1.0) + Data.HILL_SNIPER_STEP * float(e - 1)
 	if garrison != null:
 		m *= Data.GARRISON_RANGE
 	return m

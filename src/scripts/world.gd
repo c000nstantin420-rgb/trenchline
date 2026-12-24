@@ -25,6 +25,7 @@ var base_layer := TileMapLayer.new()
 var over_layer := TileMapLayer.new()
 var _rng := RandomNumberGenerator.new()
 var _built := false
+var dirty_cells: Array = []
 
 const G_TILE := ["grass", "field", "forest", "town", "road", "water", "mud"]
 
@@ -113,18 +114,24 @@ func elev_at(cx: int, cy: int) -> int:
 
 
 func _hill_blob(cx: int, cy: int, r: int) -> void:
-	var r2: float = float(r * r)
+	# real heightmap: level 1 at the rim up to level 4 at the crest
+	var rf: float = float(r)
 	for y in range(cy - r, cy + r + 1):
 		for x in range(cx - r, cx + r + 1):
 			if not in_bounds(x, y):
 				continue
 			var dx: float = float(x - cx)
 			var dy: float = float(y - cy)
-			if dx * dx + dy * dy <= r2 * 0.9:
-				var i: int = idx(x, y)
-				var g: int = ground[i]
-				if g == Data.G_GRASS or g == Data.G_FIELD or g == Data.G_FOREST or g == Data.G_MUD:
-					elev[i] = 1
+			var d: float = sqrt(dx * dx + dy * dy)
+			if d > rf:
+				continue
+			var lvl: int = 1 + int(round((1.0 - d / rf) * 3.1))
+			lvl = clampi(lvl, 1, Data.ELEV_MAX)
+			var i: int = idx(x, y)
+			var g: int = ground[i]
+			if g == Data.G_GRASS or g == Data.G_FIELD or g == Data.G_FOREST or g == Data.G_MUD:
+				if lvl > elev[i]:
+					elev[i] = lvl
 
 
 func strct_at(cx: int, cy: int) -> int:
@@ -185,6 +192,11 @@ func los(a: Vector2i, b: Vector2i) -> bool:
 	var err: int = dx + dy
 	var step: int = 0
 	var guard: int = 0
+	var h_end: int = 0
+	if in_bounds(x0, y0):
+		h_end = maxi(h_end, elev[y0 * MAPW + x0])
+	if in_bounds(x1, y1):
+		h_end = maxi(h_end, elev[y1 * MAPW + x1])
 	while guard < 400:
 		guard += 1
 		if x0 == x1 and y0 == y1:
@@ -207,6 +219,8 @@ func los(a: Vector2i, b: Vector2i) -> bool:
 				return false
 			if bi[i] != 0:
 				return false
+			if elev[i] > h_end:
+				return false
 	return true
 
 
@@ -223,6 +237,7 @@ func astar_weight(cx: int, cy: int) -> float:
 
 
 func _sync_cell(cx: int, cy: int) -> void:
+	dirty_cells.append(Vector2i(cx, cy))
 	if not in_bounds(cx, cy):
 		return
 	var cell := Vector2i(cx, cy)

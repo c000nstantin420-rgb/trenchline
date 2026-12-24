@@ -89,6 +89,20 @@ hills, towns, bridges, drones and a logistics-hungry OPFOR commander.
 - **HUD**: new dark-slate palette with cyan accent lines, rounded shadowed buttons, `GFX` button,
   PONTON order button, brighter minimap, version v0.5.0.
 
+## Round 7 — graphics polish (5 steps)
+
+1. **Height readability**: 192² heightmap texture (`view3d._build_hmap`, R=elev/4, G=water flag) sampled
+   in the terrain shader → contour lines at every elevation level (`fract(el)` band) + crest lighten.
+2. **Water**: animated shimmer on water pixels (two `h21` waves driven by `TIME`), deeper water palette,
+   shore foam/wet-sand via two diagonal hmap taps on land pixels next to water.
+3. **Buildings & vehicles**: 3 roof variants + 2 wall tones per house (hash), factory sawtooth roof,
+   bunker firing slits + sandbags, HQ window bands; tank muzzle brake, antenna, bustle rack; IFV antenna.
+4. **Forest & rocks**: two pine tones (MultiMesh 0.85/1.12), undergrowth bushes on 42 % of forest cells,
+   gray boulders on steep slopes (corner spread ≥ 0.38) and crest cells.
+5. **Finish**: radial vignette overlay (Art.vignette_tex → first child of HUD `_root`), 12-px resource
+   icons in the top bar (fuel/ammo/men/vp), damage smoke on units/buildings under 50 % HP every 0.4 s.
+   Also: AI failed-build toast no longer shown to the player.
+
 ## Controls
 
 Desktop: `WASD`/edge pan · wheel zoom · left-drag box select · right-click order

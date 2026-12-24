@@ -20,6 +20,8 @@ var cam: Camera3D
 var sun: DirectionalLight3D
 var terrain_mat: ShaderMaterial
 var trees_mat: ShaderMaterial
+var ovl_mat: ShaderMaterial
+var ground_tex: ImageTexture
 var fog_img: Image
 var fog_tex: ImageTexture
 var _fog_ver: int = -1
@@ -52,7 +54,7 @@ func _ready() -> void:
 	var we := WorldEnvironment.new()
 	var env := Environment.new()
 	env.background_mode = Environment.BG_COLOR
-	env.background_color = Color(0.03, 0.04, 0.05)
+	env.background_color = Color(0.008, 0.012, 0.016)
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	env.ambient_light_color = Color(0.58, 0.65, 0.78)
 	env.ambient_light_energy = 0.42
@@ -66,6 +68,7 @@ func _ready() -> void:
 	fog_tex = ImageTexture.create_from_image(fog_img)
 	terrain_mat.set_shader_parameter("fog3d", fog_tex)
 	trees_mat.set_shader_parameter("fog3d", fog_tex)
+	ovl_mat.set_shader_parameter("fog3d", fog_tex)
 
 
 # ============================================================ materials
@@ -73,40 +76,74 @@ func _ready() -> void:
 func _make_terrain_mats() -> void:
 	terrain_mat = ShaderMaterial.new()
 	var sh := Shader.new()
-	sh.code = "shader_type spatial;\n"
-	sh.code += "render_mode cull_disabled, diffuse_lambert, specular_disabled;\n"
-	sh.code += "uniform sampler2D atlas : filter_nearest, repeat_disable;\n"
-	sh.code += "uniform sampler2D fog3d : filter_linear, repeat_disable;\n"
-	sh.code += "varying vec3 wpos;\n"
-	sh.code += "void vertex() {\n\twpos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;\n}\n"
-	sh.code += "void fragment() {\n"
-	sh.code += "\tvec4 t = texture(atlas, UV);\n"
-	sh.code += "\tvec3 f = texture(fog3d, wpos.xz / 192.0).rgb;\n"
-	sh.code += "\tfloat vis = f.r;\n\tfloat exp = f.g;\n"
-	sh.code += "\tfloat lit = smoothstep(0.35, 0.9, vis);\n"
-	sh.code += "\tfloat seen = smoothstep(0.0, 0.35, exp);\n"
-	sh.code += "\tfloat shade = mix(0.085, mix(0.5, 1.0, seen), lit);\n"
-	sh.code += "\tALBEDO = t.rgb * COLOR.rgb * shade;\n"
-	sh.code += "\tROUGHNESS = 1.0;\n"
-	sh.code += "}\n"
+	sh.code = """shader_type spatial;
+render_mode cull_disabled, diffuse_lambert, specular_disabled;
+uniform sampler2D ground : filter_linear, repeat_disable;
+uniform sampler2D fog3d : filter_linear, repeat_disable;
+varying vec3 wpos;
+varying float rock;
+float h21(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
+void vertex() {
+	wpos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+	rock = COLOR.a;
+}
+void fragment() {
+	vec2 uv = wpos.xz / 192.0;
+	vec3 t = texture(ground, uv).rgb;
+	float n = h21(floor(wpos.xz * 16.0));
+	float n2 = h21(floor(wpos.xz * 3.0) + 7.0);
+	t *= (0.90 + 0.20 * n) * (0.90 + 0.20 * n2);
+	vec3 rk = vec3(0.30, 0.29, 0.27) * (0.75 + 0.45 * n);
+	t = mix(t, rk, clamp(rock, 0.0, 1.0));
+	vec3 f = texture(fog3d, uv).rgb;
+	float lit = smoothstep(0.35, 0.9, f.r);
+	float seen = smoothstep(0.0, 0.35, f.g);
+	float shade = mix(0.035, mix(0.5, 1.0, seen), lit);
+	ALBEDO = t * COLOR.rgb * shade;
+	ROUGHNESS = 1.0;
+}
+"""
 	terrain_mat.shader = sh
 
 	trees_mat = ShaderMaterial.new()
 	var sh2 := Shader.new()
-	sh2.code = "shader_type spatial;\n"
-	sh2.code += "render_mode cull_disabled, diffuse_lambert, specular_disabled;\n"
-	sh2.code += "uniform sampler2D fog3d : filter_linear, repeat_disable;\n"
-	sh2.code += "varying vec3 wpos;\n"
-	sh2.code += "void vertex() {\n\twpos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;\n}\n"
-	sh2.code += "void fragment() {\n"
-	sh2.code += "\tvec3 f = texture(fog3d, wpos.xz / 192.0).rgb;\n"
-	sh2.code += "\tfloat lit = smoothstep(0.35, 0.9, f.r);\n"
-	sh2.code += "\tfloat seen = smoothstep(0.0, 0.35, f.g);\n"
-	sh2.code += "\tfloat shade = mix(0.08, mix(0.5, 1.0, seen), lit);\n"
-	sh2.code += "\tALBEDO = vec3(0.10, 0.21, 0.09) * COLOR.rgb * shade;\n"
-	sh2.code += "\tROUGHNESS = 1.0;\n"
-	sh2.code += "}\n"
+	sh2.code = """shader_type spatial;
+render_mode cull_disabled, diffuse_lambert, specular_disabled;
+uniform sampler2D fog3d : filter_linear, repeat_disable;
+varying vec3 wpos;
+void vertex() { wpos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz; }
+void fragment() {
+	vec3 f = texture(fog3d, wpos.xz / 192.0).rgb;
+	float lit = smoothstep(0.35, 0.9, f.r);
+	float seen = smoothstep(0.0, 0.35, f.g);
+	float shade = mix(0.035, mix(0.5, 1.0, seen), lit);
+	ALBEDO = COLOR.rgb * shade;
+	ROUGHNESS = 1.0;
+}
+"""
 	trees_mat.shader = sh2
+
+	ovl_mat = ShaderMaterial.new()
+	var sh3 := Shader.new()
+	sh3.code = """shader_type spatial;
+render_mode cull_disabled, diffuse_lambert, specular_disabled, blend_mix;
+uniform sampler2D atlas : filter_nearest, repeat_disable;
+uniform sampler2D fog3d : filter_linear, repeat_disable;
+varying vec3 wpos;
+void vertex() { wpos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz; }
+void fragment() {
+	vec4 t = texture(atlas, UV);
+	if (t.a < 0.06) { discard; }
+	vec3 f = texture(fog3d, wpos.xz / 192.0).rgb;
+	float lit = smoothstep(0.35, 0.9, f.r);
+	float seen = smoothstep(0.0, 0.35, f.g);
+	float shade = mix(0.035, mix(0.5, 1.0, seen), lit);
+	ALBEDO = t.rgb * shade;
+	ALPHA = t.a;
+	ROUGHNESS = 1.0;
+}
+"""
+	ovl_mat.shader = sh3
 
 
 func _mat(key: String, col: Color) -> StandardMaterial3D:
@@ -133,7 +170,8 @@ func _mat_acc(key: String, team: int) -> StandardMaterial3D:
 # ============================================================ terrain
 
 func build_world() -> void:
-	terrain_mat.set_shader_parameter("atlas", Art.tile_atlas())
+	_bake_ground()
+	ovl_mat.set_shader_parameter("atlas", Art.overlay_atlas())
 	var nx: int = int(ceil(float(Data.MAPW) / float(CHUNK)))
 	var nz: int = int(ceil(float(Data.MAPH) / float(CHUNK)))
 	for cz in nz:
@@ -141,6 +179,115 @@ func build_world() -> void:
 			_build_chunk(Vector2i(cx, cz))
 	_build_trees()
 	game.world.dirty_cells.clear()
+
+
+func _bake_ground() -> void:
+	var n: int = Data.MAPW
+	var bs: int = 2
+	var W: int = n * bs
+	var w = game.world
+	var pal: Array = [
+		Color(0.245, 0.315, 0.195), Color(0.42, 0.36, 0.215), Color(0.115, 0.175, 0.10),
+		Color(0.345, 0.325, 0.29), Color(0.27, 0.265, 0.25), Color(0.085, 0.20, 0.30),
+		Color(0.25, 0.205, 0.145),
+	]
+	var water_i: int = Data.G_WATER
+	var road_i: int = Data.G_ROAD
+	var field_i: int = Data.G_FIELD
+	var town_i: int = Data.G_TOWN
+	var mud_i: int = Data.G_MUD
+	var forest_i: int = Data.G_FOREST
+	var ground: PackedByteArray = w.ground
+	var elev: PackedByteArray = w.elev
+	var road_ax := PackedByteArray()
+	road_ax.resize(n * n)
+	for y in n:
+		for x in n:
+			var i: int = y * n + x
+			if ground[i] != road_i:
+				continue
+			var l: bool = x > 0 and ground[i - 1] == road_i
+			var r: bool = x < n - 1 and ground[i + 1] == road_i
+			var u: bool = y > 0 and ground[i - n] == road_i
+			var dn: bool = y < n - 1 and ground[i + n] == road_i
+			if (l or r) and not (u or dn):
+				road_ax[i] = 1
+			elif (u or dn) and not (l or r):
+				road_ax[i] = 2
+			elif (l or r) and (u or dn):
+				road_ax[i] = 3
+	var data := PackedByteArray()
+	data.resize(W * W * 4)
+	var di: int = 0
+	for py in W:
+		for px in W:
+			var fx: float = (float(px) + 0.5) / float(bs) - 0.5
+			var fy: float = (float(py) + 0.5) / float(bs) - 0.5
+			var x0: int = int(floor(fx))
+			var y0: int = int(floor(fy))
+			var tx: float = clampf((fx - float(x0) - 0.10) / 0.80, 0.0, 1.0)
+			var ty: float = clampf((fy - float(y0) - 0.10) / 0.80, 0.0, 1.0)
+			var ix0: int = clampi(x0, 0, n - 1)
+			var ix1: int = clampi(x0 + 1, 0, n - 1)
+			var iy0: int = clampi(y0, 0, n - 1) * n
+			var iy1: int = clampi(y0 + 1, 0, n - 1) * n
+			var c00: Color = pal[ground[iy0 + ix0]]
+			var c10: Color = pal[ground[iy0 + ix1]]
+			var c01: Color = pal[ground[iy1 + ix0]]
+			var c11: Color = pal[ground[iy1 + ix1]]
+			var c: Color = c00.lerp(c10, tx).lerp(c01.lerp(c11, tx), ty)
+			var cx: int = clampi(int((float(px) + 0.5) / float(bs)), 0, n - 1)
+			var cy: int = clampi(int((float(py) + 0.5) / float(bs)), 0, n - 1)
+			var ci: int = cy * n + cx
+			var g: int = ground[ci]
+			var u: float = (float(px % bs) + 0.5) / float(bs)
+			var v: float = (float(py % bs) + 0.5) / float(bs)
+			var hv: float = 0.5
+			if g == field_i:
+				var fur: float = 0.86 + 0.14 * sin(u * 26.0 + float(cx) * 1.7 + v * 3.0)
+				c = c.lerp(c * fur, 0.85)
+			elif g == road_i:
+				var ax: int = road_ax[ci]
+				if ax == 1 and absf(v - 0.5) < 0.065 and fmod(u * 2.0, 1.0) < 0.55:
+					c = Color(0.70, 0.66, 0.50).lerp(c, 0.25)
+				elif ax == 2 and absf(u - 0.5) < 0.065 and fmod(v * 2.0, 1.0) < 0.55:
+					c = Color(0.70, 0.66, 0.50).lerp(c, 0.25)
+				c = c * (0.94 + 0.12 * hv)
+			elif g == water_i:
+				c = c * (0.90 + 0.22 * hv) + Color(0.02, 0.045, 0.055) * (0.5 + 0.5 * sin(u * 12.0 + v * 7.0 + float(cx + cy)))
+				var gl: int = ground[ci - 1] if cx > 0 else g
+				var gr: int = ground[ci + 1] if cx < n - 1 else g
+				var gu: int = ground[ci - n] if cy > 0 else g
+				var gd: int = ground[ci + n] if cy < n - 1 else g
+				var sh: float = 0.0
+				if gl != water_i:
+					sh = maxf(sh, 1.0 - u / 0.32)
+				if gr != water_i:
+					sh = maxf(sh, 1.0 - (1.0 - u) / 0.32)
+				if gu != water_i:
+					sh = maxf(sh, 1.0 - v / 0.32)
+				if gd != water_i:
+					sh = maxf(sh, 1.0 - (1.0 - v) / 0.32)
+				if sh > 0.0:
+					c = c.lerp(Color(0.22, 0.36, 0.40), clampf(sh, 0.0, 1.0) * 0.45)
+			elif g == town_i:
+				c = c * 0.98
+			elif g == mud_i:
+				c = c * (0.84 + 0.30 * hv) + Color(0.05, 0.04, 0.03) * (0.5 + 0.5 * sin(v * 9.0 + float(cy)))
+			elif g == forest_i:
+				c = c * (0.82 + 0.34 * hv)
+			else:
+				c = c * (0.92 + 0.16 * hv)
+				if elev[ci] > 0:
+					c = c.lightened(0.02 * float(elev[ci]))
+			data[di] = int(clampf(c.r, 0.0, 1.0) * 255.0)
+			data[di + 1] = int(clampf(c.g, 0.0, 1.0) * 255.0)
+			data[di + 2] = int(clampf(c.b, 0.0, 1.0) * 255.0)
+			data[di + 3] = 255
+			di += 4
+	var img: Image = Image.create_from_data(W, W, false, Image.FORMAT_RGBA8, data)
+	ground_tex = ImageTexture.create_from_image(img)
+	terrain_mat.set_shader_parameter("ground", ground_tex)
 
 
 func corner_h(cx: int, cy: int) -> float:
@@ -189,11 +336,34 @@ func _tile_name(x: int, y: int) -> String:
 		nm = w._trench_kind(x, y)
 	elif s == Data.S_RAIL:
 		nm = w._rail_kind(x, y)
-	elif s == Data.S_BRIDGE:
+	elif s == Data.S_BRIDGE or s == Data.S_PONTOON:
 		nm = "bridge"
 	if not Art.ATLAS.has(nm):
 		nm = "grass"
 	return nm
+
+
+func _ovl_name(x: int, y: int) -> String:
+	var w = game.world
+	var i: int = y * Data.MAPW + x
+	var s: int = w.strct[i]
+	if s == Data.S_TRENCH:
+		return w._trench_kind(x, y)
+	if s == Data.S_RAIL:
+		var rl: bool = w.strct_at(x - 1, y) == Data.S_RAIL or w.strct_at(x + 1, y) == Data.S_RAIL
+		var ru: bool = w.strct_at(x, y - 1) == Data.S_RAIL or w.strct_at(x, y + 1) == Data.S_RAIL
+		if rl and ru:
+			return "rail_x"
+		return w._rail_kind(x, y)
+	if s == Data.S_BRIDGE:
+		if w.strct_at(x, y - 1) == Data.S_BRIDGE or w.strct_at(x, y + 1) == Data.S_BRIDGE:
+			return "bridge_v"
+		return "bridge"
+	if s == Data.S_PONTOON:
+		if w.strct_at(x, y - 1) == Data.S_PONTOON or w.strct_at(x, y + 1) == Data.S_PONTOON:
+			return "pontoon_v"
+		return "pontoon"
+	return ""
 
 
 func _build_chunk(cc: Vector2i) -> void:
@@ -206,74 +376,138 @@ func _build_chunk(cc: Vector2i) -> void:
 	var w = game.world
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var so := SurfaceTool.new()
+	so.begin(Mesh.PRIMITIVE_TRIANGLES)
 	for y in range(z0, z1):
 		for x in range(x0, x1):
 			var i: int = y * Data.MAPW + x
-			var g: int = w.ground[i]
 			var sr: int = w.strct[i]
-			var nm: String = _tile_name(x, y)
-			var vn: int = w._variant(x, y, nm, int(Art.VARIANTS.get(nm, 1)))
-			var tidx: int = int(Art.ATLAS[nm]) + vn
-			var u0: float = float(tidx % 8) / 8.0
-			var v0: float = float(int(tidx / 8)) / 6.0
-			var u1: float = u0 + 0.125
-			var v1: float = v0 + 1.0 / 6.0
 			var h00: float = corner_h(x, y)
 			var h10: float = corner_h(x + 1, y)
 			var h01: float = corner_h(x, y + 1)
 			var h11: float = corner_h(x + 1, y + 1)
+			var dip: float = 0.0
 			if sr == Data.S_TRENCH:
-				h00 -= 0.17
-				h10 -= 0.17
-				h01 -= 0.17
-				h11 -= 0.17
+				dip = -0.10
 			elif sr == Data.S_BRIDGE:
-				h00 += 0.05
-				h10 += 0.05
-				h01 += 0.05
-				h11 += 0.05
-			# subtle per-cell tint + higher ground slightly lighter + faceted slope shading
-			var hv: int = w.elev[i]
-			var sh: float = 0.94 + 0.06 * float((x * 31 + y * 17) % 4) / 3.0 + float(hv) * 0.025
+				dip = 0.05
+			elif sr == Data.S_PONTOON:
+				dip = 0.045
 			var hs_max: float = maxf(maxf(h00, h10), maxf(h01, h11))
 			var hs_min: float = minf(minf(h00, h10), minf(h01, h11))
-			sh *= 1.0 - clampf((hs_max - hs_min) * 0.5, 0.0, 0.34)
-			var col := Color(sh, sh, sh)
+			var spread: float = hs_max - hs_min
+			var hv: int = w.elev[i]
+			var sh: float = 0.985 + 0.015 * float((x * 31 + y * 17) % 4) / 3.0 + float(hv) * 0.02
+			sh *= 1.0 - clampf(spread * 0.50, 0.0, 0.32)
+			var rk: float = clampf((spread - 0.20) * 2.2, 0.0, 0.9)
+			var col := Color(sh, sh, sh, rk)
 			var xf: float = float(x)
 			var zf: float = float(y)
-			var xf1: float = float(x + 1)
-			var zf1: float = float(y + 1)
-			var va := Vector3(xf, h00, zf)
-			var vb := Vector3(xf, h01, zf1)
-			var vc := Vector3(xf1, h11, zf1)
-			var vd := Vector3(xf1, h10, zf)
-			var ua := Vector2(u0, v0)
-			var ub := Vector2(u0, v1)
-			var uc := Vector2(u1, v1)
-			var ud := Vector2(u1, v0)
+			var va := Vector3(xf, h00 + dip, zf)
+			var vb := Vector3(xf, h01 + dip, zf + 1.0)
+			var vc := Vector3(xf + 1.0, h11 + dip, zf + 1.0)
+			var vd := Vector3(xf + 1.0, h10 + dip, zf)
 			st.set_color(col)
-			st.set_uv(ua)
+			st.set_uv(Vector2(0.0, 0.0))
 			st.add_vertex(va)
-			st.set_uv(ub)
+			st.set_uv(Vector2(0.0, 1.0))
 			st.add_vertex(vb)
-			st.set_uv(uc)
+			st.set_uv(Vector2(1.0, 1.0))
 			st.add_vertex(vc)
-			st.set_uv(ua)
+			st.set_uv(Vector2(0.0, 0.0))
 			st.add_vertex(va)
-			st.set_uv(uc)
+			st.set_uv(Vector2(1.0, 1.0))
 			st.add_vertex(vc)
-			st.set_uv(ud)
+			st.set_uv(Vector2(1.0, 0.0))
 			st.add_vertex(vd)
+			var on: String = _ovl_name(x, y)
+			if on != "":
+				var oidx: int = int(Art.OVL.get(on, 0))
+				var ou0: float = float(oidx % 8) / 8.0
+				var ov0: float = float(int(oidx / 8)) / 4.0
+				var ou1: float = ou0 + 0.125
+				var ov1: float = ov0 + 0.25
+				var lift: float = dip + 0.022
+				var oa := Vector3(xf, h00 + lift, zf)
+				var ob := Vector3(xf, h01 + lift, zf + 1.0)
+				var oc := Vector3(xf + 1.0, h11 + lift, zf + 1.0)
+				var od := Vector3(xf + 1.0, h10 + lift, zf)
+				so.set_uv(Vector2(ou0, ov0))
+				so.add_vertex(oa)
+				so.set_uv(Vector2(ou0, ov1))
+				so.add_vertex(ob)
+				so.set_uv(Vector2(ou1, ov1))
+				so.add_vertex(oc)
+				so.set_uv(Vector2(ou0, ov0))
+				so.add_vertex(oa)
+				so.set_uv(Vector2(ou1, ov1))
+				so.add_vertex(oc)
+				so.set_uv(Vector2(ou1, ov0))
+				so.add_vertex(od)
 	st.generate_normals()
+	so.generate_normals()
 	var mesh: ArrayMesh = st.commit()
-	var mi = chunks.get(cc, null)
-	if mi == null:
-		mi = MeshInstance3D.new()
+	var omesh: ArrayMesh = so.commit()
+	var pair: Array = chunks.get(cc, [])
+	if pair.is_empty():
+		var mi := MeshInstance3D.new()
 		add_child(mi)
-		chunks[cc] = mi
-	mi.mesh = mesh
-	mi.material_override = terrain_mat
-	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		var mo := MeshInstance3D.new()
+		add_child(mo)
+		pair = [mi, mo]
+		chunks[cc] = pair
+	var mi2: MeshInstance3D = pair[0]
+	var mo2: MeshInstance3D = pair[1]
+	mi2.mesh = mesh
+	mi2.material_override = terrain_mat
+	mi2.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	mo2.mesh = omesh
+	mo2.material_override = ovl_mat
+	mo2.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+
+
+func _add_cone(st: SurfaceTool, base_y: float, r: float, hgt: float, col: Color, seg: int = 6) -> void:
+	for k in seg:
+		var a0: float = TAU * float(k) / float(seg)
+		var a1: float = TAU * float(k + 1) / float(seg)
+		var p0 := Vector3(cos(a0) * r, base_y, sin(a0) * r)
+		var p1 := Vector3(cos(a1) * r, base_y, sin(a1) * r)
+		var tip := Vector3(0.0, base_y + hgt, 0.0)
+		var c0: Color = col * 0.85
+		var c1: Color = col * 0.72
+		var c2: Color = col * 1.12
+		st.set_color(c0)
+		st.add_vertex(p0)
+		st.set_color(c2)
+		st.add_vertex(tip)
+		st.set_color(c1)
+		st.add_vertex(p1)
+
+
+func _pine_mesh() -> ArrayMesh:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var trunk := Color(0.26, 0.18, 0.11)
+	for k in 5:
+		var a0: float = TAU * float(k) / 5.0
+		var a1: float = TAU * float(k + 1) / 5.0
+		var t0 := Vector3(cos(a0) * 0.075, -0.35, sin(a0) * 0.075)
+		var t1 := Vector3(cos(a1) * 0.075, -0.35, sin(a1) * 0.075)
+		var t2 := Vector3(cos(a0) * 0.05, 0.52, sin(a0) * 0.05)
+		var t3 := Vector3(cos(a1) * 0.05, 0.52, sin(a1) * 0.05)
+		st.set_color(trunk)
+		st.add_vertex(t0)
+		st.add_vertex(t3)
+		st.add_vertex(t1)
+		st.set_color(trunk)
+		st.add_vertex(t0)
+		st.add_vertex(t2)
+		st.add_vertex(t3)
+	_add_cone(st, 0.40, 0.60, 0.88, Color(0.19, 0.33, 0.16))
+	_add_cone(st, 0.92, 0.44, 0.74, Color(0.22, 0.37, 0.18))
+	_add_cone(st, 1.34, 0.28, 0.62, Color(0.26, 0.42, 0.20))
+	st.generate_normals()
+	return st.commit()
 
 
 func _build_trees() -> void:
@@ -285,27 +519,18 @@ func _build_trees() -> void:
 			if w.ground[i] == Data.G_FOREST and w.strct[i] == 0 and w.bi[i] == 0:
 				if ((x * 73856093) ^ (y * 19349663)) % 100 < 55:
 					keep.append(Vector2i(x, y))
-	var cone := CylinderMesh.new()
-	cone.top_radius = 0.0
-	cone.bottom_radius = 0.5
-	cone.height = 1.5
-	cone.radial_segments = 5
-	cone.rings = 1
 	var mm := MultiMesh.new()
 	mm.transform_format = MultiMesh.TRANSFORM_3D
-	mm.use_colors = true
-	mm.mesh = cone
+	mm.mesh = _pine_mesh()
 	mm.instance_count = keep.size()
 	for k in keep.size():
 		var c: Vector2i = keep[k]
 		var jx: float = float((c.x * 13 + c.y * 7) % 10) * 0.03 - 0.15
 		var jz: float = float((c.x * 7 + c.y * 11) % 10) * 0.03 - 0.15
-		var sc: float = 0.75 + float((c.x * 3 + c.y * 5) % 5) * 0.12
-		var gy: float = corner_h(c.x, c.y) + 0.35
+		var sc: float = 0.72 + float((c.x * 3 + c.y * 5) % 5) * 0.11
+		var gy: float = ground_y(Vector2((float(c.x) + 0.5 + jx) * TS, (float(c.y) + 0.5 + jz) * TS))
 		var b := Basis.IDENTITY.scaled(Vector3(sc, sc, sc)).rotated(Vector3.UP, float((c.x + c.y) % 7) * 0.6)
-		mm.set_instance_transform(k, Transform3D(b, Vector3(float(c.x) + 0.5 + jx, gy + 0.75 * sc, float(c.y) + 0.5 + jz)))
-		var t: float = 0.78 + float((c.x * 5 + c.y * 3) % 5) * 0.09
-		mm.set_instance_color(k, Color(t, t, t))
+		mm.set_instance_transform(k, Transform3D(b, Vector3(float(c.x) + 0.5 + jx, gy - 0.04, float(c.y) + 0.5 + jz)))
 	_trees = MultiMeshInstance3D.new()
 	_trees.multimesh = mm
 	_trees.material_override = trees_mat
@@ -346,22 +571,35 @@ func _update_fog() -> void:
 
 # ============================================================ camera / projection
 
-func _process(delta: float) -> void:
+var _last_tick: int = -1
+var _warm: int = 0
+
+
+func _process(_delta: float) -> void:
 	if game == null:
 		return
 	_update_camera()
 	_update_dirty()
 	_update_fog()
-	_sync_buildings()
-	_sync_units()
-	_sync_soldiers()
+	if game.sim_ticks != _last_tick or _warm < 3:
+		_last_tick = game.sim_ticks
+		_warm += 1
+		_sync_buildings()
+		_sync_units()
+		_sync_soldiers()
+
+
+func apply_gfx(q: int) -> void:
+	sun.shadow_enabled = SHADOWS and q > 0
+	if _trees != null:
+		_trees.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if q > 0 else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 
 
 func _update_camera() -> void:
 	var focus: Vector3 = Vector3(game.cam_target.x / TS, ground_y(game.cam_target), game.cam_target.y / TS)
 	var z: float = clampf(game.cam_zoom, 0.45, 1.9)
 	var dist: float = BASE_DIST / z
-	var p: float = deg_to_rad(-PITCH_DEG)
+	var p: float = deg_to_rad(game.cam_pitch)
 	var yaw: float = game.cam_yaw
 	cam.position = focus + Vector3(sin(yaw) * cos(p), sin(p), cos(yaw) * cos(p)) * dist
 	cam.look_at(focus, Vector3.UP)
@@ -497,12 +735,18 @@ func _make_building(b) -> Dictionary:
 			_box(root, Vector3(w3, 0.9, d3), Vector3(0, 0.45, 0), conc)
 			_box(root, Vector3(w3 * 0.42, 0.45, d3 * 0.42), Vector3(0, 1.12, 0), wall)
 			_cyl(root, 0.035, 1.5, Vector3(w3 * 0.32, 1.6, -d3 * 0.32), steel)
-			_cyl(root, 0.42, 0.08, Vector3(w3 * 0.32, 2.36, -d3 * 0.32), _mat("bradar", Color(0.75, 0.78, 0.8)), Vector3(0.4, 0, 0))
+			_cyl(root, 0.42, 0.08, Vector3(w3 * 0.32, 2.36, -d3 * 0.32), _mat("bradar", Color(0.42, 0.46, 0.48)), Vector3(0.4, 0, 0))
+			_cyl(root, 0.028, 2.7, Vector3(-w3 * 0.34, 1.35, d3 * 0.3), steel)
+			_box(root, Vector3(0.52, 0.3, 0.03), Vector3(-w3 * 0.34 + 0.27, 2.55, d3 * 0.3), accent)
+			_cyl(root, 0.09, 0.06, Vector3(w3 * 0.2, 0.93, d3 * 0.2), steel)
 			top_y = 0.92
 			band_y = 0.81
 		"depot":
 			_box(root, Vector3(w3, 0.55, d3), Vector3(0, 0.28, 0), steel)
 			_box(root, Vector3(w3 * 0.55, 0.4, d3 * 0.5), Vector3(w3 * 0.1, 0.2, d3 * 0.22), dark)
+			_box(root, Vector3(0.4, 0.3, 0.4), Vector3(-w3 * 0.3, 0.15, d3 * 0.34), _mat("bcrate", Color(0.46, 0.38, 0.25)))
+			_box(root, Vector3(0.34, 0.26, 0.34), Vector3(-w3 * 0.1, 0.67, d3 * 0.34), _mat("bcrate2", Color(0.52, 0.44, 0.3)))
+			_box(root, Vector3(0.3, 0.22, 0.3), Vector3(-w3 * 0.34, 0.66, d3 * 0.12), _mat("bcrate", Color(0.46, 0.38, 0.25)))
 			top_y = 0.56
 			band_y = 0.48
 		"oil":
@@ -510,17 +754,23 @@ func _make_building(b) -> Dictionary:
 			_cyl(root, 0.16, 1.9, Vector3(0, 1.15, 0), steel)
 			_cyl(root, 0.34, 0.12, Vector3(0, 2.14, 0), dark)
 			_box(root, Vector3(0.5, 0.34, 0.36), Vector3(w3 * 0.28, 0.42, d3 * 0.24), dark)
+			_cyl(root, 0.4, 0.8, Vector3(-w3 * 0.3, 0.42, d3 * 0.26), _mat("boil", Color(0.40, 0.42, 0.41)))
+			_cyl(root, 0.42, 0.06, Vector3(-w3 * 0.3, 0.85, d3 * 0.26), steel)
 			top_y = 0.27
 			band_y = 0.15
 		"factory":
 			_box(root, Vector3(w3, 0.85, d3), Vector3(0, 0.43, 0), conc)
 			_cyl(root, 0.11, 1.2, Vector3(-w3 * 0.28, 1.4, -d3 * 0.2), dark)
 			_cyl(root, 0.11, 1.0, Vector3(w3 * 0.05, 1.3, -d3 * 0.2), dark)
+			_box(root, Vector3(0.55, 0.5, 0.05), Vector3(0.0, 0.25, d3 * 0.5 + 0.02), dark)
 			top_y = 0.87
 			band_y = 0.76
 		"station":
 			_box(root, Vector3(w3, 0.5, d3), Vector3(0, 0.25, 0), wall)
 			_box(root, Vector3(w3 * 1.02, 0.07, d3 * 0.62), Vector3(0, 0.56, 0), steel)
+			_box(root, Vector3(w3 * 1.06, 0.08, 0.42), Vector3(0, 0.04, d3 * 0.5 + 0.24), _mat("bplat", Color(0.5, 0.48, 0.44)))
+			_cyl(root, 0.03, 0.95, Vector3(w3 * 0.42, 0.55, d3 * 0.42), steel)
+			_box(root, Vector3(0.2, 0.12, 0.05), Vector3(w3 * 0.42, 0.98, d3 * 0.42), accent)
 			top_y = 0.6
 			band_y = 0.43
 		"bunker":
@@ -581,6 +831,13 @@ func _sync_units() -> void:
 			rm.rotation.y = float(Time.get_ticks_msec()) * 0.03 * (1.0 if i % 2 == 0 else -1.0)
 
 
+func _wheels(parent: Node3D, n: int, half_len: float, zoff: float, r: float, wdt: float, mat: Material) -> void:
+	for k in n:
+		var x: float = lerpf(-half_len, half_len, float(k) / float(maxi(n - 1, 1)))
+		for sgn in [-1.0, 1.0]:
+			_cyl(parent, r, wdt, Vector3(x, r + 0.02, zoff * sgn), mat, Vector3(PI * 0.5, 0, 0))
+
+
 func _make_unit(u) -> Dictionary:
 	var root := Node3D.new()
 	add_child(root)
@@ -605,6 +862,9 @@ func _make_unit(u) -> Dictionary:
 			_box(turret, Vector3(0.52, 0.24, 0.52), Vector3(-0.06, 0.70, 0), tmat)
 			_box(turret, Vector3(0.16, 0.08, 0.2), Vector3(0.02, 0.85, 0), acc)
 			_cyl(turret, 0.055, 1.15, Vector3(0.72, 0.70, 0), dark, Vector3(0, 0, PI * 0.5))
+			_wheels(hull, 5, 0.48, 0.335, 0.135, 0.13, dark)
+			_cyl(turret, 0.14, 0.05, Vector3(-0.14, 0.85, 0.1), steel)
+			_box(hull, Vector3(0.36, 0.1, 0.24), Vector3(-0.42, 0.67, 0.0), cargo)
 			ent["turret"] = turret
 		"ifv":
 			_box(hull, Vector3(1.28, 0.40, 0.76), Vector3(0, 0.38, 0), tmat)
@@ -613,31 +873,43 @@ func _make_unit(u) -> Dictionary:
 			_box(turret, Vector3(0.34, 0.18, 0.36), Vector3(0.0, 0.66, 0), tmat)
 			_box(turret, Vector3(0.1, 0.07, 0.16), Vector3(0.0, 0.78, 0), acc)
 			_cyl(turret, 0.035, 0.66, Vector3(0.42, 0.66, 0), dark, Vector3(0, 0, PI * 0.5))
+			_wheels(hull, 4, 0.42, 0.315, 0.14, 0.13, dark)
+			_cyl(turret, 0.11, 0.05, Vector3(-0.08, 0.78, 0.0), steel)
+			_box(hull, Vector3(0.3, 0.1, 0.2), Vector3(0.32, 0.62, 0.0), cargo)
 			ent["turret"] = turret
 		"truck":
 			_box(hull, Vector3(1.32, 0.18, 0.70), Vector3(0, 0.2, 0), dark)
 			_box(hull, Vector3(0.42, 0.44, 0.74), Vector3(0.42, 0.48, 0), tmat)
 			_box(hull, Vector3(0.9, 0.52, 0.8), Vector3(-0.16, 0.56, 0), cargo)
 			_box(hull, Vector3(0.1, 0.06, 0.3), Vector3(0.64, 0.52, 0), acc)
+			_wheels(hull, 3, 0.44, 0.32, 0.14, 0.12, dark)
+			_box(hull, Vector3(0.3, 0.16, 0.62), Vector3(0.42, 0.62, 0), _mat("vglass", Color(0.10, 0.14, 0.17)), Vector3(0, 0, 0.25))
 		"howitzer":
 			_box(hull, Vector3(0.95, 0.22, 0.8), Vector3(0, 0.18, 0), dark)
 			_box(hull, Vector3(0.5, 0.28, 0.5), Vector3(-0.05, 0.40, 0), tmat)
 			_box(hull, Vector3(0.07, 0.44, 0.72), Vector3(0.18, 0.46, 0), tmat)
 			_box(hull, Vector3(0.1, 0.06, 0.24), Vector3(-0.05, 0.57, 0), acc)
 			_cyl(hull, 0.065, 1.45, Vector3(0.62, 0.72, 0), dark, Vector3(0, 0, PI * 0.5 - 0.40))
+			_wheels(hull, 2, 0.16, 0.29, 0.16, 0.11, dark)
+			_box(hull, Vector3(0.8, 0.07, 0.09), Vector3(-0.52, 0.1, 0.2), dark, Vector3(0, 0.4, 0))
+			_box(hull, Vector3(0.8, 0.07, 0.09), Vector3(-0.52, 0.1, -0.2), dark, Vector3(0, -0.4, 0))
+			_cyl(hull, 0.09, 0.06, Vector3(0.2, 0.5, 0), steel)
 		"mlrs":
 			_box(hull, Vector3(1.32, 0.18, 0.70), Vector3(0, 0.2, 0), dark)
 			_box(hull, Vector3(0.42, 0.44, 0.74), Vector3(0.42, 0.48, 0), tmat)
 			_box(hull, Vector3(0.95, 0.42, 0.8), Vector3(-0.18, 0.62, 0), tmat, Vector3(0, 0, 0.28))
 			_box(hull, Vector3(0.1, 0.2, 0.66), Vector3(0.1, 0.82, 0), dark, Vector3(0, 0, 0.28))
 			_box(hull, Vector3(0.1, 0.06, 0.24), Vector3(0.62, 0.52, 0), acc)
+			_wheels(hull, 3, 0.44, 0.32, 0.14, 0.12, dark)
 		"aa":
 			_box(hull, Vector3(1.32, 0.18, 0.70), Vector3(0, 0.2, 0), dark)
 			_box(hull, Vector3(0.42, 0.44, 0.74), Vector3(0.42, 0.48, 0), tmat)
 			_box(turret, Vector3(0.46, 0.26, 0.5), Vector3(-0.1, 0.58, 0), tmat)
 			_box(turret, Vector3(0.1, 0.06, 0.2), Vector3(-0.1, 0.74, 0), acc)
 			_cyl(turret, 0.03, 0.5, Vector3(0.32, 0.62, 0.12), dark, Vector3(0, 0, PI * 0.5 - 0.5))
+			_cyl(turret, 0.03, 0.5, Vector3(0.32, 0.62, 0.12), dark, Vector3(0, 0, PI * 0.5 - 0.5))
 			_cyl(turret, 0.03, 0.5, Vector3(0.32, 0.62, -0.12), dark, Vector3(0, 0, PI * 0.5 - 0.5))
+			_wheels(hull, 3, 0.44, 0.32, 0.14, 0.12, dark)
 			ent["turret"] = turret
 		"recon":
 			_box(hull, Vector3(0.5, 0.1, 0.5), Vector3(0, 0.0, 0), steel)
@@ -701,9 +973,21 @@ func _sync_soldiers() -> void:
 			add_child(sp)
 			soldier_nodes[s] = sp
 		var sq = s.squad
-		var vis: bool = false
-		if sq != null and sq.garrison == null and sq.in_transport == null:
-			vis = (s.team == 0) or game.soldier_visible_to(s, 0)
+		if sq != null and sq.in_transport != null:
+			sp.visible = false
+			continue
+		if sq != null and sq.garrison != null:
+			var gb = sq.garrison
+			var gc := Vector2i(gb.cx + int(gb.w / 2), gb.cy + int(gb.h / 2))
+			var onb: bool = s.team == 0 or game.fog.explored_at(0, gc)
+			sp.visible = onb
+			if onb:
+				var lim: Vector2 = Vector2(float(gb.w) * TS * 0.36, float(gb.h) * TS * 0.36)
+				var off: Vector2 = Vector2(s.slot.x * float(gb.w) * 2.4, s.slot.y * float(gb.h) * 2.4).clamp(-lim, lim)
+				sp.position = Vector3((gb.position.x + off.x) / TS, ground_y(gb.position) + 0.78, (gb.position.y + off.y) / TS)
+				sp.scale = Vector3(1, 1, 1)
+			continue
+		var vis: bool = (s.team == 0) or game.soldier_visible_to(s, 0)
 		sp.visible = vis
 		if vis:
 			sp.position = Vector3(s.position.x / TS, ground_y(s.position) + 0.27, s.position.y / TS)

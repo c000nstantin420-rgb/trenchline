@@ -714,6 +714,137 @@ func _run() -> void:
 	var sw0: Vector2 = game.view3d.screen_to_world(vp_c)
 	ok(sw0.distance_to(game.cam_target) < 60.0, "reset camera still centred", "%.0f px off" % sw0.distance_to(game.cam_target))
 
+	# ---------------------------------------------------------- G0. gfx toggle + pitch
+	clear_units()
+	game.cam_target = hq0().position
+	game.cam_zoom = 1.0
+	game.cam_yaw = 0.0
+	for pit in [36.0, 50.0, 63.0]:
+		game.cam_pitch = pit
+		game.view3d._update_camera()
+		var vc0: Vector2 = game.get_viewport().get_visible_rect().size * 0.5
+		var swp: Vector2 = game.view3d.screen_to_world(vc0)
+		ok(swp.distance_to(game.cam_target) < 80.0, "pitch %.0f: centre maps to cam_target" % pit, "%.0f px off" % swp.distance_to(game.cam_target))
+	game.cam_pitch = 50.0
+	game.gfx_quality = 1
+	game.toggle_gfx()
+	ok(game.view3d.sun.shadow_enabled == false, "GFX toggle switches shadows off")
+	game.toggle_gfx()
+	ok(game.view3d.sun.shadow_enabled == true and game.gfx_quality == 1, "GFX toggle switches shadows back on")
+
+	# ---------------------------------------------------------- G2. pontoon bridge
+	clear_units()
+	clear_depots()
+	game.pools[0] = {"fuel": 1400.0, "ammo": 1800.0, "men": 500.0}
+	var pc := Vector2i(-1, -1)
+	var pa := Vector2i(-1, -1)
+	var wd = world
+	for yy in range(20, 170):
+		for xx in range(10, 180):
+			if pc.x >= 0:
+				break
+			if wd.ground_at(xx, yy) != Data.G_WATER or wd.strct_at(xx, yy) != 0 or wd.bi[yy * 192 + xx] != 0:
+				continue
+			for d in [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]:
+				var nb := Vector2i(xx + d.x, yy + d.y)
+				if wd.in_bounds(nb.x, nb.y) and wd.ground_at(nb.x, nb.y) != Data.G_WATER and not wd.is_solid_cell(nb) and wd.strct_at(nb.x, nb.y) == 0 and wd.bi[nb.y * 192 + nb.x] == 0 and wd.elev_at(nb.x, nb.y) == 0:
+					pc = Vector2i(xx, yy)
+					pa = nb
+					break
+		if pc.x >= 0:
+			break
+	ok(pc.x >= 0, "water cell with land neighbour found", "%s / %s" % [str(pc), str(pa)])
+	ok(game.work_cell_ok("pontoon", pc), "pontoon job allowed on open water cell")
+	var peng = mk("engineer", 0, wd.tile_center(pa))
+	peng.position = wd.tile_center(pa)
+	peng.order_work("pontoon", [pc])
+	ticks(30 * 8)
+	ok(wd.strct_at(pc.x, pc.y) == Data.S_PONTOON, "engineer built a pontoon bridge", "strct %d" % wd.strct_at(pc.x, pc.y))
+	ok(not wd.is_solid_cell(pc), "pontoon is passable for ground units")
+	var ptank = mk("tank", 0, wd.tile_center(pa) + Vector2(0, 24))
+	ptank.position = wd.tile_center(pc)
+	var pspd: float = ptank.eff_speed()
+	ok(pspd > 5.0 and pspd < float(ptank.def["speed"]) * 0.6, "tank crawls across the pontoon", "%.1f px/s" % pspd)
+	var ptruck = mk("truck", 0, wd.tile_center(pa) + Vector2(0, 60))
+	ptruck.position = wd.tile_center(pc)
+	ok(ptruck.eff_speed() > pspd, "truck crosses pontoon faster than tank", "truck %.1f" % ptruck.eff_speed())
+	clear_units()
+	var k_i: int = pc.y * Data.MAPW + pc.x
+	wd.pontoon_t[k_i] = 0.3
+	ticks(30 * 2)
+	ok(wd.strct_at(pc.x, pc.y) == Data.S_NONE, "pontoon collapses after its TTL")
+	ok(wd.is_solid_cell(pc), "collapsed pontoon leaves water blocking again")
+
+	# ---------------------------------------------------------- G3. collapsed bridge rebuilt by engineer
+	clear_units()
+	game.pools[0] = {"fuel": 1400.0, "ammo": 1800.0, "men": 500.0}
+	var br2 := Vector2i(-1, -1)
+	for d in [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]:
+		if br2.x < 0 and wd.strct_at(bank_a.x + d.x, bank_a.y + d.y) == Data.S_BRIDGE:
+			br2 = bank_a + d
+	ok(br2.x >= 0, "bridge tile next to bank found", str(br2))
+	wd.collapse_bridge(br2.x, br2.y)
+	ok(wd.strct_at(br2.x, br2.y) != Data.S_BRIDGE and wd.is_solid_cell(br2), "bridge span collapsed to water")
+	var reng = mk("engineer", 0, wd.tile_center(bank_a))
+	reng.position = wd.tile_center(bank_a)
+	reng.order_work("bridge", [br2])
+	ticks(30 * 12)
+	ok(wd.strct_at(br2.x, br2.y) == Data.S_BRIDGE and not wd.is_solid_cell(br2), "engineer rebuilt the bridge span", "strct %d" % wd.strct_at(br2.x, br2.y))
+
+	# ---------------------------------------------------------- G4. wheel vs track mobility
+	clear_units()
+	var mudc := Vector2i(-1, -1)
+	for yy in range(10, 180):
+		for xx in range(10, 180):
+			if mudc.x < 0 and wd.ground_at(xx, yy) == Data.G_MUD and wd.strct_at(xx, yy) == 0 and wd.bi[yy * 192 + xx] == 0 and wd.elev_at(xx, yy) == 0:
+				mudc = Vector2i(xx, yy)
+	ok(mudc.x >= 0, "mud cell found", str(mudc))
+	var mt = mk("tank", 0, wd.tile_center(mudc))
+	var mtr = mk("truck", 0, wd.tile_center(mudc) + Vector2(40, 0))
+	mt.position = wd.tile_center(mudc)
+	mtr.position = wd.tile_center(mudc)
+	ok(mtr.eff_speed() < mt.eff_speed(), "wheel vehicle slower than tracked in mud", "truck %.1f vs tank %.1f" % [mtr.eff_speed(), mt.eff_speed()])
+	var hc := Vector2i(-1, -1)
+	for yy in range(10, 180):
+		for xx in range(10, 180):
+			if hc.x < 0 and wd.elev_at(xx, yy) == 1 and wd.strct_at(xx, yy) == 0 and wd.bi[yy * 192 + xx] == 0 and wd.ground_at(xx, yy) == Data.G_GRASS:
+				hc = Vector2i(xx, yy)
+	ok(hc.x >= 0, "hill L1 grass found", str(hc))
+	var ht = mk("tank", 0, wd.tile_center(hc))
+	var htr = mk("truck", 0, wd.tile_center(hc) + Vector2(40, 0))
+	ht.position = wd.tile_center(hc)
+	htr.position = wd.tile_center(hc)
+	ok(htr.eff_speed() < ht.eff_speed(), "wheel vehicle slower uphill than tracked", "truck %.1f vs tank %.1f" % [htr.eff_speed(), ht.eff_speed()])
+	world.elev[m_c.y * Data.MAPW + m_c.x] = 2
+	var ctank = mk("tank", 0, wd.tile_center(a_c))
+	ctank.position = wd.tile_center(a_c)
+	ctank.order_move(wd.tile_center(m_c))
+	ticks(30 * 3)
+	ok(wd.cell_of(ctank.position) != m_c, "vehicle cannot climb a 2-level cliff step", "cell %s" % str(wd.cell_of(ctank.position)))
+	world.elev[m_c.y * Data.MAPW + m_c.x] = 0
+
+	# ---------------------------------------------------------- G5. track hit + engineer repair
+	clear_units()
+	game.pools[0] = {"fuel": 1400.0, "ammo": 1800.0, "men": 500.0}
+	var it = mk("tank", 0, near(Vector2(120, -150)))
+	it.immobilized_t = Data.IMMOB_TIME
+	ok(is_equal_approx(it.eff_speed(), 0.0), "immobilized tank cannot move")
+	var ip0: Vector2 = it.position
+	it.order_move(ip0 + Vector2(120, 0))
+	ticks(30 * 2)
+	ok(it.position.distance_to(ip0) < 1.0, "immobilized tank stays put when ordered", "%.1f px" % it.position.distance_to(ip0))
+	ok(it.immobilized_t > 29.0, "immobilization persists without engineers", "%.1f" % it.immobilized_t)
+	var ieng = mk("engineer", 0, it.position + Vector2(52, 0))
+	ieng.position = wd.nearest_free_point(it.position + Vector2(52, 0))
+	ticks(30 * 4)
+	ok(it.immobilized_t < 22.0, "engineer repairs the immobilized tank", "%.1f after 4 s" % it.immobilized_t)
+	ticks(30 * 14)
+	ok(it.immobilized_t <= 0.0, "track fully repaired", "%.2f" % it.immobilized_t)
+	var ip1: Vector2 = it.position
+	it.order_move(it.position + Vector2(120, 0))
+	ticks(30 * 3)
+	ok(it.position.distance_to(ip1) > 20.0, "repaired tank drives again", "%.0f px" % it.position.distance_to(ip1))
+
 	# ---------------------------------------------------------- 20. victory points
 	clear_units()
 	for b in world.buildings:

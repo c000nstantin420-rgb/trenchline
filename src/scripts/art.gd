@@ -673,3 +673,141 @@ static func minimap_tex(world) -> ImageTexture:
 			img.set_pixel(x, y, c)
 	var tex: ImageTexture = ImageTexture.create_from_image(img)
 	return tex
+
+# ============================================================ overlay atlas (transparent decals)
+
+const OVL := {"trench": 0, "trench_l": 1, "trench_r": 2, "trench_lr": 3, "trench_v": 4, "rail": 5, "rail_v": 6, "bridge": 7, "bridge_v": 8, "pontoon": 9, "pontoon_v": 10, "rail_x": 11}
+static var _ovl_tex: ImageTexture = null
+
+
+static func _oh(x: int, y: int) -> float:
+	return float((x * 73 + y * 131 + x * y * 7) % 97) / 97.0
+
+
+static func _opx(img: Image, ox: int, oy: int, x: int, y: int, c: Color) -> void:
+	if x >= 0 and y >= 0 and x < TS and y < TS:
+		img.set_pixel(ox + x, oy + y, c)
+
+
+static func overlay_atlas() -> ImageTexture:
+	if _ovl_tex != null:
+		return _ovl_tex
+	var img: Image = Image.create(8 * TS, 4 * TS, false, Image.FORMAT_RGBA8)
+	img.fill(Color(0, 0, 0, 0))
+	for name in OVL.keys():
+		var idx: int = int(OVL[name])
+		_paint_overlay(img, (idx % 8) * TS, int(idx / 8) * TS, str(name))
+	_ovl_tex = ImageTexture.create_from_image(img)
+	return _ovl_tex
+
+
+static func _paint_overlay(img: Image, ox: int, oy: int, name: String) -> void:
+	var earth_d := Color("#33261c")
+	var earth_m := Color("#5a4632")
+	var sand := Color("#8f7856")
+	var sand_l := Color("#b39b72")
+	var steel := Color("#9aa1a8")
+	var steel_d := Color("#4c5257")
+	var sleeper := Color("#4a3524")
+	var wood := Color("#7a5a38")
+	var wood_d := Color("#57402a")
+	var wood_l := Color("#94714a")
+	if name.begins_with("trench"):
+		var vert: bool = name == "trench_v"
+		var open_a0: bool = name == "trench_l" or name == "trench_lr" or vert
+		var open_a1: bool = name == "trench_r" or name == "trench_lr" or vert
+		for y in TS:
+			for x in TS:
+				var a: int = y if vert else x
+				var t: int = x if vert else y
+				var h: float = _oh(x, y)
+				var c := Color(0, 0, 0, 0)
+				if t >= 5 and t <= 26:
+					if t <= 8 or t >= 23:
+						c = sand.lerp(sand_l, h * 0.6).darkened(0.12)
+						if (t == 5 or t == 26) and h < 0.4:
+							c.a = 0.0
+					else:
+						var mid: float = absf(float(t) - 15.5) / 7.5
+						c = earth_d.lerp(earth_m, 0.25 + 0.45 * mid + 0.2 * h)
+						c = c.darkened(0.25 * mid)
+				if not open_a0 and a < 3:
+					if t >= 7 and t <= 24:
+						c = earth_m.lerp(sand, 0.35).darkened(0.1 + 0.25 * h)
+				if not open_a1 and a > 28:
+					if t >= 7 and t <= 24:
+						c = earth_m.lerp(sand, 0.35).darkened(0.1 + 0.25 * h)
+				if c.a > 0.03:
+					_opx(img, ox, oy, x, y, c)
+	elif name.begins_with("rail"):
+		var vert2: bool = name == "rail_v"
+		for y in TS:
+			for x in TS:
+				var a: int = y if vert2 else x
+				var t: int = x if vert2 else y
+				var h: float = _oh(x, y)
+				var c := Color(0, 0, 0, 0)
+				if a % 6 < 2 and t >= 6 and t <= 25:
+					c = sleeper.lerp(wood_d, h * 0.4)
+				if t == 9 or t == 10 or t == 21 or t == 22:
+					c = steel_d if (t == 9 or t == 21) else steel
+					if h < 0.15:
+						c = c.darkened(0.15)
+				if c.a > 0.03:
+					_opx(img, ox, oy, x, y, c)
+	elif name == "rail_x":
+		for y in TS:
+			for x in TS:
+				var hx: float = _oh(x, y)
+				var cx := Color(0, 0, 0, 0)
+				if (x % 6 < 2 and y >= 6 and y <= 25) or (y % 6 < 2 and x >= 6 and x <= 25):
+					cx = sleeper.lerp(wood_d, hx * 0.4)
+				if x == 9 or x == 10 or x == 21 or x == 22:
+					cx = steel_d if (x == 9 or x == 21) else steel
+				if y == 9 or y == 10 or y == 21 or y == 22:
+					cx = steel_d if (y == 9 or y == 21) else steel
+				if cx.a > 0.03:
+					_opx(img, ox, oy, x, y, cx)
+	elif name.begins_with("bridge"):
+		var vert3: bool = name == "bridge_v"
+		for y in TS:
+			for x in TS:
+				var a: int = y if vert3 else x
+				var t: int = x if vert3 else y
+				var h: float = _oh(x, y)
+				var c := Color(0, 0, 0, 0)
+				if t >= 2 and t <= 29:
+					if t <= 4 or t >= 27:
+						c = wood_d.darkened(0.1 + 0.25 * h)
+					else:
+						c = wood.lerp(wood_l, h * 0.55)
+						if a % 4 == 0:
+							c = wood_d.lerp(c, 0.25)
+						if t == 5 or t == 26:
+							c = c.darkened(0.35)
+				if c.a > 0.03:
+					_opx(img, ox, oy, x, y, c)
+	elif name.begins_with("pontoon"):
+		var vert4: bool = name == "pontoon_v"
+		var drum := Color("#8a7a4a")
+		var drum_d := Color("#5f5433")
+		for y in TS:
+			for x in TS:
+				var a: int = y if vert4 else x
+				var t: int = x if vert4 else y
+				var h: float = _oh(x, y)
+				var c := Color(0, 0, 0, 0)
+				if t >= 7 and t <= 24:
+					c = wood.lerp(wood_l, h * 0.4).darkened(0.05)
+					if a % 5 == 0:
+						c = wood_d.lerp(c, 0.3)
+					if t == 7 or t == 24:
+						c = wood_d
+				elif (t >= 2 and t <= 6) or (t >= 25 and t <= 29):
+					if (a / 6) % 2 == 0:
+						var td: int = t if t <= 6 else 31 - t
+						c = drum.lerp(drum_d, float(td) / 6.0 * 0.7 + 0.2 * h)
+						if td == 3 and a % 6 != 0:
+							c = c.lightened(0.18)
+				if c.a > 0.03:
+					_opx(img, ox, oy, x, y, c)

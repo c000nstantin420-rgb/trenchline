@@ -23,6 +23,7 @@ var lbl_time: Label = null
 var lbl_cap: Label = null
 var lbl_mode: Label = null
 var btn_pause: Button = null
+var btn_gfx: Button = null
 var sel_panel = null
 var minimap = null
 var order_bar: HBoxContainer = null
@@ -43,7 +44,7 @@ var order_btns: Dictionary = {}
 
 const ORDER_DEFS := [
 	["move", "Move"], ["attack_move", "Attack"], ["stop", "Stop"], ["hold", "Hold"],
-	["trench", "Trench"], ["rail", "Rail"], ["bridge", "Bridge"], ["demolish", "Blow"],
+	["trench", "Trench"], ["rail", "Rail"], ["bridge", "Bridge"], ["pontoon", "Ponton"], ["demolish", "Blow"],
 	["depot", "Depot"], ["bunker", "Bunker"],
 ]
 
@@ -59,7 +60,7 @@ class Minimap extends Control:
 		if g == null:
 			return
 		if hud.terrain_tex != null:
-			draw_texture_rect(hud.terrain_tex, Rect2(0, 0, w, h), false)
+			draw_texture_rect(hud.terrain_tex, Rect2(0, 0, w, h), false, Color(1.45, 1.45, 1.45, 1.0))
 		if g.fog != null and g.fog.mini_tex != null:
 			draw_texture_rect(g.fog.mini_tex, Rect2(0, 0, w, h), false)
 		var sx: float = w / Data.MAP_PX
@@ -84,8 +85,8 @@ class Minimap extends Control:
 		var vs: Vector2 = hud.get_viewport().get_visible_rect().size
 		var half: Vector2 = vs * 0.5 / g.cam_zoom
 		var cr := Rect2((g.cam_target.x - half.x) * sx, (g.cam_target.y - half.y) * sy, half.x * 2.0 * sx, half.y * 2.0 * sy)
-		draw_rect(cr, Color(1, 1, 1, 0.8), false, 1.2)
-		draw_rect(Rect2(0, 0, w, h), Color(0.42, 0.62, 0.78, 0.55), false, 1.0)
+		draw_rect(cr, Color(0.62, 0.94, 1.0, 0.92), false, 1.3)
+		draw_rect(Rect2(0, 0, w, h), Color(0.36, 0.64, 0.84, 0.75), false, 1.0)
 
 	func _gui_input(event: InputEvent) -> void:
 		if event is InputEventMouseButton:
@@ -102,7 +103,7 @@ class SelPanel extends Control:
 	func _draw() -> void:
 		var g = hud.game
 		var f: Font = ThemeDB.fallback_font
-		draw_rect(Rect2(0, 0, size.x, size.y), Color(0.055, 0.075, 0.095, 0.88))
+		draw_rect(Rect2(0, 0, size.x, size.y), Color(0.04, 0.058, 0.075, 0.92))
 		if g == null:
 			return
 		if g.sel_bld != null and g.sel_bld.alive:
@@ -134,7 +135,8 @@ class SelPanel extends Control:
 		if g.sel.is_empty():
 			draw_string(f, Vector2(12, 32), "Drag to select units", HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color(0.6, 0.68, 0.75))
 			draw_string(f, Vector2(12, 54), "Right-click: move / attack · truck + own depot: supply route", HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color(0.45, 0.52, 0.58))
-			draw_string(f, Vector2(12, 74), "A attack-move · H hold · S stop · B build · 1-9 groups · Q/E rotate camera", HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color(0.45, 0.52, 0.58))
+			draw_string(f, Vector2(12, 74), "A attack-move · H hold · S stop · B build · 1-9 groups", HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color(0.45, 0.52, 0.58))
+			draw_string(f, Vector2(12, 92), "Q/E rotate · Z/C pitch · P ponton · J shadows", HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color(0.45, 0.52, 0.58))
 			return
 		var x: float = 8.0
 		var count: int = 0
@@ -144,8 +146,8 @@ class SelPanel extends Control:
 			if count >= 8:
 				break
 			var card := Rect2(x, 6.0, cw, size.y - 12.0)
-			draw_rect(card, Color(0.1, 0.13, 0.16, 0.92))
-			draw_rect(card, Color(0.26, 0.42, 0.52, 0.8), false, 1.0)
+			draw_rect(card, Color(0.075, 0.105, 0.135, 0.95))
+			draw_rect(card, Color(0.30, 0.52, 0.66, 0.85), false, 1.0)
 			var tex2: Texture2D = Art.unit_tex(u.kind, u.team)
 			var tw: float = float(tex2.get_width())
 			var th: float = float(tex2.get_height())
@@ -196,11 +198,13 @@ func setup(g) -> void:
 	_buildPause()
 
 
-func _flat(c: Color, border: Color = Color(1, 1, 1, 0.08), r: int = 6, mx: float = 6.0) -> StyleBoxFlat:
+func _flat(c: Color, border: Color = Color(1, 1, 1, 0.10), r: int = 8, mx: float = 6.0) -> StyleBoxFlat:
 	var s := StyleBoxFlat.new()
 	s.bg_color = c
 	s.set_corner_radius_all(r)
 	s.set_border_width_all(1)
+	s.shadow_color = Color(0, 0, 0, 0.30)
+	s.shadow_size = 2
 	s.border_color = border
 	s.content_margin_left = mx
 	s.content_margin_right = mx
@@ -209,11 +213,11 @@ func _flat(c: Color, border: Color = Color(1, 1, 1, 0.08), r: int = 6, mx: float
 	return s
 
 
-func _style_btn(b: Button, accent: Color = Color(0.25, 0.5, 0.65)) -> void:
-	b.add_theme_stylebox_override("normal", _flat(Color(0.09, 0.12, 0.15, 0.95), Color(1, 1, 1, 0.1)))
-	b.add_theme_stylebox_override("hover", _flat(Color(0.14, 0.2, 0.25, 0.98), accent))
-	b.add_theme_stylebox_override("pressed", _flat(Color(0.16, 0.28, 0.36, 1.0), accent))
-	b.add_theme_stylebox_override("disabled", _flat(Color(0.07, 0.08, 0.09, 0.75), Color(1, 1, 1, 0.04)))
+func _style_btn(b: Button, accent: Color = Color(0.38, 0.72, 0.92)) -> void:
+	b.add_theme_stylebox_override("normal", _flat(Color(0.07, 0.10, 0.13, 0.96), Color(0.55, 0.65, 0.75, 0.16)))
+	b.add_theme_stylebox_override("hover", _flat(Color(0.13, 0.21, 0.28, 0.98), Color(0.40, 0.75, 0.95)))
+	b.add_theme_stylebox_override("pressed", _flat(Color(0.16, 0.32, 0.42, 1.0), accent))
+	b.add_theme_stylebox_override("disabled", _flat(Color(0.055, 0.065, 0.075, 0.72), Color(1, 1, 1, 0.04)))
 	b.add_theme_stylebox_override("focus", _flat(Color(0, 0, 0, 0), Color(0, 0, 0, 0)))
 	b.add_theme_color_override("font_color", Color(0.88, 0.92, 0.95))
 	b.add_theme_color_override("font_hover_color", Color(1, 1, 1))
@@ -238,7 +242,7 @@ func _buildRoot() -> void:
 
 func _buildTopBar() -> void:
 	top_bar = ColorRect.new()
-	top_bar.color = Color(0.05, 0.065, 0.08, 0.97)
+	top_bar.color = Color(0.035, 0.05, 0.065, 0.97)
 	top_bar.anchor_right = 1.0
 	top_bar.offset_bottom = 40.0
 	top_bar.mouse_filter = Control.MOUSE_FILTER_STOP
@@ -251,7 +255,14 @@ func _buildTopBar() -> void:
 	box.offset_bottom = -4.0
 	box.add_theme_constant_override("separation", 14)
 	top_bar.add_child(box)
-	var title := _lbl("TRENCHLINE", 17, Color(0.45, 0.85, 1.0))
+	var accent_line := ColorRect.new()
+	accent_line.color = Color(0.28, 0.58, 0.78, 0.55)
+	accent_line.anchor_right = 1.0
+	accent_line.offset_top = 40.0
+	accent_line.offset_bottom = 41.0
+	accent_line.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_root.add_child(accent_line)
+	var title := _lbl("TRENCHLINE", 18, Color(0.52, 0.88, 1.0))
 	box.add_child(title)
 	var sp := Control.new()
 	sp.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -268,6 +279,13 @@ func _buildTopBar() -> void:
 	box.add_child(lbl_vp)
 	box.add_child(lbl_cap)
 	box.add_child(lbl_time)
+	btn_gfx = Button.new()
+	btn_gfx.text = "GFX"
+	_style_btn(btn_gfx)
+	btn_gfx.custom_minimum_size = Vector2(52, 30)
+	btn_gfx.focus_mode = Control.FOCUS_NONE
+	btn_gfx.pressed.connect(_on_gfx)
+	box.add_child(btn_gfx)
 	btn_pause = Button.new()
 	btn_pause.text = "PAUSE"
 	_style_btn(btn_pause)
@@ -279,7 +297,16 @@ func _buildTopBar() -> void:
 
 func _buildBottomBar() -> void:
 	bottom_bar = ColorRect.new()
-	bottom_bar.color = Color(0.05, 0.065, 0.08, 0.97)
+	bottom_bar.color = Color(0.03, 0.045, 0.06, 0.97)
+	var bline := ColorRect.new()
+	bline.color = Color(0.28, 0.58, 0.78, 0.55)
+	bline.anchor_top = 1.0
+	bline.anchor_bottom = 1.0
+	bline.anchor_right = 1.0
+	bline.offset_top = -118.0
+	bline.offset_bottom = -117.0
+	bline.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_root.add_child(bline)
 	bottom_bar.anchor_top = 1.0
 	bottom_bar.anchor_right = 1.0
 	bottom_bar.anchor_bottom = 1.0
@@ -295,22 +322,22 @@ func _buildBottomBar() -> void:
 	bottom_bar.add_child(sel_panel)
 
 	order_bar = HBoxContainer.new()
-	order_bar.position = Vector2(424, 8)
-	order_bar.add_theme_constant_override("separation", 4)
+	order_bar.position = Vector2(420, 8)
+	order_bar.add_theme_constant_override("separation", 2)
 	bottom_bar.add_child(order_bar)
 	for d in ORDER_DEFS:
 		var id: String = d[0]
 		var b := Button.new()
 		b.text = str(d[1])
-		b.custom_minimum_size = Vector2(52, 54)
+		b.custom_minimum_size = Vector2(50, 54)
 		b.clip_text = true
-		b.add_theme_font_size_override("font_size", 12)
+		b.add_theme_font_size_override("font_size", 10)
 		b.focus_mode = Control.FOCUS_NONE
 		_style_btn(b)
-		b.add_theme_stylebox_override("normal", _flat(Color(0.09, 0.12, 0.15, 0.95), Color(1, 1, 1, 0.1), 6, 1.0))
-		b.add_theme_stylebox_override("hover", _flat(Color(0.14, 0.2, 0.25, 0.98), Color(0.25, 0.5, 0.65), 6, 1.0))
-		b.add_theme_stylebox_override("pressed", _flat(Color(0.16, 0.28, 0.36, 1.0), Color(0.25, 0.5, 0.65), 6, 1.0))
-		b.add_theme_stylebox_override("disabled", _flat(Color(0.07, 0.08, 0.09, 0.75), Color(1, 1, 1, 0.04), 6, 1.0))
+		b.add_theme_stylebox_override("normal", _flat(Color(0.07, 0.10, 0.13, 0.96), Color(0.55, 0.65, 0.75, 0.16), 8, 1.0))
+		b.add_theme_stylebox_override("hover", _flat(Color(0.13, 0.21, 0.28, 0.98), Color(0.40, 0.75, 0.95), 8, 1.0))
+		b.add_theme_stylebox_override("pressed", _flat(Color(0.16, 0.32, 0.42, 1.0), Color(0.40, 0.75, 0.95), 8, 1.0))
+		b.add_theme_stylebox_override("disabled", _flat(Color(0.055, 0.065, 0.075, 0.72), Color(1, 1, 1, 0.04), 8, 1.0))
 		b.pressed.connect(_on_order_pressed.bind(id))
 		order_bar.add_child(b)
 		order_btns[id] = b
@@ -444,7 +471,7 @@ func _buildMenu() -> void:
 	var sp := Control.new()
 	sp.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	head.add_child(sp)
-	var ver := _lbl("v0.1.0 · Godot 4.7 · Web", 12, Color(0.45, 0.52, 0.58))
+	var ver := _lbl("v0.5.0 · Godot 4.7 · Web · 3D", 12, Color(0.45, 0.52, 0.58))
 	ver.size_flags_vertical = Control.SIZE_SHRINK_END
 	head.add_child(ver)
 	var sub := _lbl("Modern Warfare RTS — Supply Lines · Trenches · Steel", 16, Color(0.78, 0.85, 0.9))
@@ -536,6 +563,11 @@ func _buildPause() -> void:
 
 
 # ============================================================ callbacks
+
+func _on_gfx() -> void:
+	if game != null:
+		game.toggle_gfx()
+
 
 func _on_pause() -> void:
 	if game != null and game.state == "play":
@@ -673,8 +705,8 @@ func _refresh_order_buttons() -> void:
 		var base_col: Color = Color(0.88, 0.92, 0.95)
 		if id in ["trench", "rail", "bridge", "depot", "bunker", "demolish"]:
 			base_col = Color(0.96, 0.86, 0.6)
-		b.add_theme_color_override("font_color", Color(1.0, 0.85, 0.4) if active else base_col)
-		b.add_theme_stylebox_override("normal", _flat(Color(0.16, 0.26, 0.33, 1.0) if active else Color(0.09, 0.12, 0.15, 0.95), Color(1.0, 0.85, 0.4, 0.9) if active else Color(1, 1, 1, 0.1), 6, 1.0))
+		b.add_theme_color_override("font_color", Color(1.0, 0.92, 0.55) if active else base_col)
+		b.add_theme_stylebox_override("normal", _flat(Color(0.16, 0.30, 0.40, 1.0) if active else Color(0.07, 0.10, 0.13, 0.96), Color(0.45, 0.88, 1.0, 0.95) if active else Color(0.55, 0.65, 0.75, 0.16), 8, 1.0))
 
 
 # ============================================================ per-frame update

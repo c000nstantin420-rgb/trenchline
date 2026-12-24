@@ -131,13 +131,14 @@ func _move_to_slot(dt: float) -> void:
 	var dir: Vector2 = dv / d
 	var np: Vector2 = position + dir * step
 	if game.world.is_solid_cell(game.world.cell_of(np)):
-		var nx := Vector2(np.x, position.y)
-		var ny := Vector2(position.x, np.y)
-		if not game.world.is_solid_cell(game.world.cell_of(nx)):
-			np = nx
-		elif not game.world.is_solid_cell(game.world.cell_of(ny)):
-			np = ny
-		else:
+		var moved: bool = false
+		for ang in [0.785, -0.785, 1.35, -1.35, 1.57, -1.57]:
+			var cand: Vector2 = position + dir.rotated(ang) * step
+			if not game.world.is_solid_cell(game.world.cell_of(cand)):
+				np = cand
+				moved = true
+				break
+		if not moved:
 			return
 	position = np
 	moving = true

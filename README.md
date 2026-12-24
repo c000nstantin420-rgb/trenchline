@@ -63,6 +63,32 @@ hills, towns, bridges, drones and a logistics-hungry OPFOR commander.
 - **Dynamic terrain**: trench/rail/bridge changes mark cells dirty; only the affected
   24×24 chunk is rebuilt.
 
+## Round 5+6 — command, bridges, mobility + visual overhaul
+
+- **Camera**: Q/E yaw, Z/C pitch (35–64°), WASD/edge/middle-drag/pinch pan camera-relative.
+  `GFX` button / `J` toggles sun shadows (fps on weak GPUs).
+- **Pontoon bridges**: engineer job `pontoon` (P, 25 ammo, 3 s per water tile) — passable deck for
+  120 s, tanks crawl at 0.5×, trucks 0.72×; expiry collapses and hurts whoever stands on it.
+- **Bridge repair**: a collapsed span can be rebuilt with the normal `bridge` job.
+- **Mobility classes**: `Data.MOBILITY` — wheel (truck, howitzer, MLRS, AA) loses 40 % in mud and
+  25 % on hills vs tracked (tank, IFV); all ground vehicles refuse ≥2-level cliff steps.
+- **Track hits**: AP ≥ 80 direct hits on tank/IFV have a 20 % chance to immobilize 30 s
+  (`immobilized_t`); an idle engineer within 74 px repairs 3 s/s (plus 2.5 hp/s).
+- **Garrison visible**: soldiers of a garrisoned squad are drawn on the building; engineers repair
+  nearby vehicles automatically; soldiers steer around building corners with rotated fallbacks.
+- **Terrain bake**: whole-map 384×384 blended ground texture (soft cell transitions, field furrows,
+  road centre dashes by road axis, water ripple + shore lightening, town paving) + shader detail
+  noise + faceted slope tint + rock faces on steep cells. **No more tile checkerboard.**
+- **Overlay decals**: transparent 32-px atlas (`Art.overlay_atlas`): trench line (seamless rows,
+  closed ends only at ends), rail with sleepers/steel, `rail_x` junction, bridge planks,
+  bridge_v, pontoon floats — drawn as second mesh per chunk, fog-aware.
+- **Trees**: proper pine mesh (extended trunk + 3 cone tiers with vertex colours).
+- **More model detail**: road wheels on all vehicles, truck windshield, howitzer trails,
+  tank hatch/stowage, HQ flag + antenna, depot crates, oil storage tank, factory door,
+  station platform + signal, house chimney/door/window.
+- **HUD**: new dark-slate palette with cyan accent lines, rounded shadowed buttons, `GFX` button,
+  PONTON order button, brighter minimap, version v0.5.0.
+
 ## Controls
 
 Desktop: `WASD`/edge pan · wheel zoom · left-drag box select · right-click order
@@ -101,4 +127,4 @@ GitHub Pages with no COOP/COEP headers.
 - `src/scripts/hud.gd` — HUD, minimap, menus
 - `src/scripts/view3d.gd` — 3D terrain/chunk mesh, fog shader, buildings, vehicles, soldiers, trees, camera
 - `src/scripts/fx.gd` — projected overlay & effects (tracers, explosions, bars, ghosts)
-- `src/tests/selftest.gd` — headless rules suite (102 assertions)
+- `src/tests/selftest.gd` — headless rules suite (140 assertions)

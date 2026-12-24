@@ -49,6 +49,8 @@ var passenger = null
 var route_target = null
 var stealth: bool = false
 var reveal_t: float = 0.0
+var immobilized_t: float = 0.0
+var mobility: String = "track"
 var _repath: float = 0.0
 var _truck_dest: Vector2 = Vector2(-1, -1)
 var _moved: bool = false
@@ -82,6 +84,7 @@ func setup(g, k: String, t: int, pos: Vector2) -> void:
 	battery = max_battery
 	has_turret = TURRET_KINDS.has(kind)
 	stealth = bool(def.get("stealth", false))
+	mobility = str(Data.MOBILITY.get(kind, "track"))
 	turret_speed = float(def.get("turret_speed", 2.0))
 	position = pos
 	heading = 0.0
@@ -289,15 +292,21 @@ func eff_speed() -> float:
 	var spd: float = float(def.get("speed", 50.0))
 	if role == "air":
 		return spd
+	if immobilized_t > 0.0:
+		return 0.0
 	var c: Vector2i = cell()
 	var wm: float = game.world.speed_mul(c)
 	if wm <= 0.0:
 		return 0.0
 	spd *= wm
 	if game.world.elev_at(c.x, c.y) != 0:
-		spd *= Data.HILL_SPEED
+		spd *= Data.WHEEL_HILL if (mobility == "wheel" and role != "inf") else Data.HILL_SPEED
+	if mobility == "wheel" and game.world.ground_at(c.x, c.y) == Data.G_MUD:
+		spd *= Data.WHEEL_MUD
 	if role == "veh" and game.world.ground_at(c.x, c.y) == Data.G_TOWN:
 		spd *= Data.TOWN_VEH_SPEED
+	if game.world.strct_at(c.x, c.y) == Data.S_PONTOON:
+		spd *= 0.5 if kind == "tank" else 0.72
 	if suppress > 0.5:
 		spd *= 0.65
 	if max_fuel > 0.0 and fuel <= 0.0:
@@ -472,6 +481,8 @@ func update(dt: float) -> void:
 			return
 	if kind == "truck":
 		_truck_tick(dt)
+	if kind == "engineer":
+		_repair_nearby(dt)
 
 	var ot: String = str(order.get("type", "idle"))
 	match ot:
@@ -553,7 +564,14 @@ func _step_move(dt: float) -> bool:
 		var step: float = minf(remaining, d)
 		if role == "veh" or role == "arty":
 			var np2: Vector2 = position + dv / d * step
-			if game.world.ground_at(game.world.cell_of(np2).x, game.world.cell_of(np2).y) == Data.G_FOREST:
+			var ncell: Vector2i = game.world.cell_of(np2)
+			var cur_c: Vector2i = cell()
+			var blocked: bool = game.world.ground_at(ncell.x, ncell.y) == Data.G_FOREST
+			if not blocked:
+				var de: int = game.world.elev_at(ncell.x, ncell.y) - game.world.elev_at(cur_c.x, cur_c.y)
+				if de >= Data.CLIMB_MAX_DIFF:
+					blocked = true
+			if blocked:
 				path = PackedVector2Array()
 				path_i = 0
 				break
@@ -686,6 +704,23 @@ func _tick_kamikaze(dt: float) -> void:
 		if e.position.distance_to(position) < e.radius + 8.0:
 			game.kamikaze_explode(self, weapons[0] if weapons.size() > 0 else {})
 			return
+
+
+func _repair_nearby(dt: float) -> void:
+	var ot: String = str(order.get("type", "idle"))
+	if ot != "idle" and ot != "hold":
+		return
+	for u in game.units:
+		if u == self or not u.alive or u.team != team or u.garrison != null:
+			continue
+		if u.role != "veh" and u.role != "arty":
+			continue
+		if u.immobilized_t <= 0.0 and u.hp >= u.max_hp - 0.5:
+			continue
+		if position.distance_to(u.position) > 74.0:
+			continue
+		u.immobilized_t = maxf(0.0, u.immobilized_t - dt * 3.0)
+		u.hp = minf(u.max_hp, u.hp + 2.5 * dt)
 
 
 func _work_point(c: Vector2i) -> Vector2:
@@ -1201,6 +1236,11 @@ func take_damage(dmg: float, ap: float, from_pos: Vector2, dtype: String, g) -> 
 			return 0.0
 		if armor > 0.0:
 			applied *= clampf(ap / armor, 0.25, 1.5)
+		if (kind == "tank" or kind == "ifv") and ap >= 80.0 and immobilized_t <= 0.0 and dtype != "blast" and g != null and g._rng.randf() < Data.TRACK_HIT_CHANCE:
+			immobilized_t = Data.IMMOB_TIME
+			if team == 0 and g != null:
+				g.notify("Track hit — " + str(def.get("name", "vehicle")) + " immobilized", Color(1.0, 0.6, 0.35))
+				g.audio.play("alarm", position, -8.0)
 	if is_inf:
 		var cm: float = game.world.cover_at(cell(), true)
 		if dtype == "blast":

@@ -19,6 +19,8 @@ var bi: PackedInt32Array = PackedInt32Array()
 var buildings: Array = []
 var bridge_hp: Dictionary = {}
 var bridge_sites: Array = []
+var pontoon_t: Dictionary = {}
+var pontoon_team: Dictionary = {}
 var towns: Array = []
 var astar := AStarGrid2D.new()
 var astar_veh := AStarGrid2D.new()
@@ -161,7 +163,7 @@ func speed_mul(cell: Vector2i) -> float:
 	if not in_bounds(cell.x, cell.y):
 		return 0.0
 	var i: int = cell.y * MAPW + cell.x
-	if strct[i] == Data.S_BRIDGE:
+	if strct[i] == Data.S_BRIDGE or strct[i] == Data.S_PONTOON:
 		return 1.0
 	var g: int = ground[i]
 	var m: float = Data.G_MOVE[g]
@@ -237,6 +239,8 @@ func astar_weight(cx: int, cy: int) -> float:
 		w += 0.3
 	elif strct[i] == Data.S_BRIDGE:
 		w = 0.9
+	elif strct[i] == Data.S_PONTOON:
+		w = 1.05
 	return w
 
 
@@ -246,7 +250,7 @@ func _sync_cell(cx: int, cy: int) -> void:
 		return
 	var cell := Vector2i(cx, cy)
 	var i: int = cy * MAPW + cx
-	var is_solid: bool = (ground[i] == Data.G_WATER and strct[i] != Data.S_BRIDGE) or bi[i] != 0
+	var is_solid: bool = (ground[i] == Data.G_WATER and strct[i] != Data.S_BRIDGE and strct[i] != Data.S_PONTOON) or bi[i] != 0
 	solid[i] = 1 if is_solid else 0
 	astar.set_point_solid(cell, is_solid)
 	if not is_solid:
@@ -368,6 +372,34 @@ func set_bridge(cx: int, cy: int, hp: float = -1.0) -> bool:
 		return false
 	strct[i] = Data.S_BRIDGE
 	bridge_hp[i] = Data.BRIDGE_HP if hp < 0.0 else hp
+	_sync_cell(cx, cy)
+	_refresh_around(cx, cy)
+	return true
+
+
+func set_pontoon(cx: int, cy: int, team: int) -> bool:
+	if not in_bounds(cx, cy):
+		return false
+	var i: int = cy * MAPW + cx
+	if bi[i] != 0 or ground[i] != Data.G_WATER or strct[i] == Data.S_PONTOON or strct[i] == Data.S_BRIDGE:
+		return false
+	strct[i] = Data.S_PONTOON
+	pontoon_t[i] = Data.PONTOON_TTL
+	pontoon_team[i] = team
+	_sync_cell(cx, cy)
+	_refresh_around(cx, cy)
+	return true
+
+
+func remove_pontoon(cx: int, cy: int) -> bool:
+	if not in_bounds(cx, cy):
+		return false
+	var i: int = cy * MAPW + cx
+	if strct[i] != Data.S_PONTOON:
+		return false
+	strct[i] = Data.S_NONE
+	pontoon_t.erase(i)
+	pontoon_team.erase(i)
 	_sync_cell(cx, cy)
 	_refresh_around(cx, cy)
 	return true

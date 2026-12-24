@@ -64,6 +64,7 @@ const S_NONE := 0
 const S_TRENCH := 1
 const S_BRIDGE := 2
 const S_RAIL := 3
+const S_PONTOON := 4
 
 # --- teams
 const NATO := 0
@@ -90,6 +91,13 @@ const DRONE_DETECT_RANGE := 430.0
 const SNIPER_REVEAL := 5.0
 const VP_WIN := 100.0
 const BRIDGE_HP := 170.0
+const PONTOON_TTL := 120.0
+const WHEEL_MUD := 0.6
+const WHEEL_HILL := 0.75
+const CLIMB_MAX_DIFF := 2
+const TRACK_HIT_CHANCE := 0.2
+const IMMOB_TIME := 30.0
+const MOBILITY := {"tank": "track", "ifv": "track", "truck": "wheel", "howitzer": "wheel", "mlrs": "wheel", "aa": "wheel"}
 
 const UNITS := {
 	"rifle": {
@@ -277,6 +285,8 @@ const ENG_JOBS := {
 		"desc": "Forward supply point. Trucks or rail keep it stocked."},
 	"bunker": {"name": "Bunker", "key": "K", "time": 16.0, "ammo": 140.0, "fuel": 60.0, "line": false,
 		"desc": "Hardened garrison position for infantry."},
+	"pontoon": {"name": "Pontoon", "key": "P", "time": 3.0, "ammo": 25.0, "line": true,
+		"desc": "Quick floating bridge on water. Collapses after 120 s; heavy tanks crawl across."},
 	"demolish": {"name": "Demolish", "key": "X", "time": 1.6, "ammo": 20.0, "line": true,
 		"desc": "Blow a bridge span. Cuts crossings and kills whatever stands on it."},
 }

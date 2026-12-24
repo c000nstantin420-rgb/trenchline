@@ -63,6 +63,9 @@ var groups: Dictionary = {}
 var cam_target: Vector2 = Vector2.ZERO
 var cam_zoom: float = 1.0
 var cam_yaw: float = 0.0
+var cam_pitch: float = 50.0
+var gfx_quality: int = 1
+var _pontoon_acc: float = 0.0
 var _shake: float = 0.0
 var _acc: float = 0.0
 var _supply_acc: float = 0.0
@@ -92,7 +95,7 @@ func _web_status(delta: float) -> void:
 		"fps": int(Engine.get_frames_per_second()), "winner": winner,
 		"vp0": snappedf(float(vp[0]), 0.1), "vp1": snappedf(float(vp[1]), 0.1),
 		"kills0": int(stats.get("kills", [0, 0])[0]), "pools": [int(pools[0]["fuel"]), int(pools[0]["ammo"])],
-		"soldiers": soldiers.size(), "view3d": view3d != null,
+		"soldiers": soldiers.size(), "view3d": view3d != null, "gfx": gfx_quality,
 	}
 	JavaScriptBridge.eval("window.__tl = " + JSON.stringify(d) + ";")
 
@@ -267,6 +270,11 @@ func sim_step(dt: float) -> void:
 	_update_projectiles(dt)
 	_update_arty(dt)
 	_update_nades(dt)
+	_pontoon_acc += dt
+	if _pontoon_acc >= 0.25:
+		var pdt: float = _pontoon_acc
+		_pontoon_acc = 0.0
+		_pontoon_tick(pdt)
 	_supply_acc += dt
 	if _supply_acc >= 0.25:
 		var sdt: float = _supply_acc
@@ -354,6 +362,43 @@ func _update_nades(dt: float) -> void:
 			nades_fly.remove_at(i)
 			explode(n["to"], Data.GRENADE_BLAST, Data.GRENADE_DMG, Data.GRENADE_AP, int(n["team"]), null)
 		i -= 1
+
+
+func _pontoon_tick(dt: float) -> void:
+	for k in world.pontoon_t.keys():
+		var nt: float = float(world.pontoon_t[k]) - dt
+		world.pontoon_t[k] = nt
+		if nt <= 0.0:
+			var cx: int = int(k) % Data.MAPW
+			var cy: int = int(k) / Data.MAPW
+			if world.remove_pontoon(cx, cy):
+				_pontoon_collapsed(cx, cy)
+
+
+func _pontoon_collapsed(cx: int, cy: int) -> void:
+	var cp: Vector2 = world.tile_center(Vector2i(cx, cy))
+	fx.explosion(cp, 40.0, false)
+	audio.play("explode", cp, -6.0)
+	fx.smoke(cp, 1.5, 10.0)
+	for u in units.duplicate():
+		if not u.alive or u.garrison != null or u.in_transport != null or u.role == "air":
+			continue
+		if world.cell_of(u.position) == Vector2i(cx, cy):
+			u.take_damage(90.0, 15.0, cp, "blast", self)
+			if u.alive:
+				u.position = world.nearest_free_point(cp + Vector2(0, 64))
+				u.path = PackedVector2Array()
+				u.path_i = 0
+	for sd in soldiers.duplicate():
+		if sd.alive and sd.squad != null and sd.squad.garrison == null and sd.squad.in_transport == null and world.cell_of(sd.position) == Vector2i(cx, cy):
+			sd.take_damage(90.0, 15.0, cp, "blast", self)
+
+
+func toggle_gfx() -> void:
+	gfx_quality = 1 - gfx_quality
+	if view3d != null:
+		view3d.apply_gfx(gfx_quality)
+	notify("Shadows " + ("ON" if gfx_quality > 0 else "OFF"), Color(0.75, 0.9, 1.0))
 
 
 func on_soldier_died(s) -> void:
@@ -803,7 +848,9 @@ func work_cell_ok(job: String, c: Vector2i) -> bool:
 		"trench", "rail":
 			return s == Data.S_NONE and g != Data.G_WATER
 		"bridge":
-			return g == Data.G_WATER and s != Data.S_BRIDGE
+			return g == Data.G_WATER and s != Data.S_BRIDGE and s != Data.S_PONTOON
+		"pontoon":
+			return g == Data.G_WATER and s == Data.S_NONE
 		"demolish":
 			return s == Data.S_BRIDGE
 	return false
@@ -820,6 +867,8 @@ func finish_work(u, job: String, c: Vector2i) -> void:
 			ok = world.set_rail(c.x, c.y)
 		"bridge":
 			ok = world.set_bridge(c.x, c.y)
+		"pontoon":
+			ok = world.set_pontoon(c.x, c.y, u.team)
 		"demolish":
 			if world.collapse_bridge(c.x, c.y):
 				_bridge_collapsed(c.x, c.y)
@@ -1454,14 +1503,14 @@ func _mode_click_press(pos: Vector2) -> void:
 			audio.play("order", Vector2.ZERO, -8.0)
 			mode = ""
 			_ghost_clear()
-		"trench", "rail", "bridge":
+		"trench", "rail", "bridge", "pontoon":
 			line_start = world.cell_of(pos)
 		_:
 			pass
 
 
 func _mode_click_release(pos: Vector2) -> void:
-	if mode == "trench" or mode == "rail" or mode == "bridge":
+	if mode == "trench" or mode == "rail" or mode == "bridge" or mode == "pontoon":
 		var a: Vector2i = line_start
 		var b: Vector2i = world.cell_of(pos)
 		line_start = Vector2i(-1, -1)
@@ -1659,6 +1708,10 @@ func _input(event: InputEvent) -> void:
 				set_mode("bunker")
 			KEY_X:
 				set_mode("demolish")
+			KEY_P:
+				set_mode("pontoon")
+			KEY_J:
+				toggle_gfx()
 		if ke.keycode >= KEY_1 and ke.keycode <= KEY_9:
 			var digit: int = ke.keycode - KEY_0
 			if ke.ctrl_pressed:
@@ -1709,6 +1762,10 @@ func _camera_update(delta: float) -> void:
 	if Input.is_key_pressed(KEY_E):
 		cam_yaw -= 1.5 * delta
 	cam_yaw = wrapf(cam_yaw, -PI, PI)
+	if Input.is_key_pressed(KEY_Z):
+		cam_pitch = clampf(cam_pitch - 26.0 * delta, 35.0, 64.0)
+	if Input.is_key_pressed(KEY_C):
+		cam_pitch = clampf(cam_pitch + 26.0 * delta, 35.0, 64.0)
 	if state != "play":
 		camera.position = cam_target
 		camera.zoom = Vector2(cam_zoom, cam_zoom)
@@ -1726,13 +1783,13 @@ func _camera_update(delta: float) -> void:
 		var mp: Vector2 = get_viewport().get_mouse_position()
 		var vs: Vector2 = get_viewport().get_visible_rect().size
 		if mp.x >= 0.0 and mp.y >= 0.0 and mp.x <= vs.x and mp.y <= vs.y:
-			if mp.x < 6.0:
+			if mp.x < 10.0:
 				v.x -= 1.0
-			elif mp.x > vs.x - 6.0:
+			elif mp.x > vs.x - 10.0:
 				v.x += 1.0
-			if mp.y < 6.0:
+			if mp.y < 10.0:
 				v.y -= 1.0
-			elif mp.y > vs.y - 6.0:
+			elif mp.y > vs.y - 10.0:
 				v.y += 1.0
 	if v.length_squared() > 0.0 and not paused:
 		cam_target += _pan_px(v.normalized() * 900.0 * delta / cam_zoom)
@@ -1852,10 +1909,10 @@ func _update_overlays() -> void:
 			"rect": Rect2(Vector2(anchor.x * TS, anchor.y * TS), Vector2(w * TS, h * TS)),
 			"ok": ok,
 		}
-	elif mode in ["trench", "rail", "bridge"] and line_start.x >= 0:
+	elif mode in ["trench", "rail", "bridge", "pontoon"] and line_start.x >= 0:
 		var hov: Vector2i = world.cell_of(mouse_world)
 		fx.ghost = {
-			"tex": Art.tile_icon({"trench": "trench", "rail": "rail", "bridge": "bridge"}[mode]),
+			"tex": Art.tile_icon({"trench": "trench", "rail": "rail", "bridge": "bridge", "pontoon": "bridge"}[mode]),
 			"rect": Rect2(Vector2(hov.x * TS, hov.y * TS), Vector2(TS, TS)),
 			"ok": work_cell_ok(mode, hov),
 		}

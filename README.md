@@ -103,6 +103,23 @@ hills, towns, bridges, drones and a logistics-hungry OPFOR commander.
    icons in the top bar (fuel/ammo/men/vp), damage smoke on units/buildings under 50 % HP every 0.4 s.
    Also: AI failed-build toast no longer shown to the player.
 
+## Round 8 — match flow, onboarding, QoL, audio, CI
+
+- **AI difficulty** (menu button `AI: Easy/Normal/Hard`, stored in `Data.AI_LEVEL`): production cap
+  26/44/58, wave interval 58/32/20 s, staging 14/10/7 s, raid cooldown 80/52/34 s, plus an OPFOR
+  **vanguard** probe spawned mid-map at game start (1 rifle / 1 rifle / 2 rifles + AT + tank), marked
+  `vanguard` so the AI's wave logic never pulls it back. Waves prefer player-owned targets over neutral ones.
+- **Onboarding objectives** (HUD checklist, `game.goal_v`): move a squad, dig 5 trenches, start a truck
+  route, garrison a house, take a VP site, destroy an enemy unit — collapses to "ALL COMPLETE".
+- **Control QoL**: Shift-queues orders (up to 8, `unit.order_q`, `game._queuing()`), double-click
+  selects same-type squads on screen, right-click a damaged friendly vehicle with an engineer sends
+  it to repair (move + hold), order-button tooltips, `SQUADS 1:6 · 2:3` group readout.
+- **Audio**: procedural 6-s ambient/music loop (`audio.start_music()`, drone + slow root notes, seamless
+  loop), `SND` mute button; "Under attack!" / "Unit lost" alerts, minimap alert pings (`game.pings`,
+  also on minimap clicks).
+- **Tech**: adaptive quality (auto-disables shadows when avg fps < 23 for 4 s), GitHub Actions CI
+  running the headless selftest on every push (`.github/workflows/ci.yml`).
+
 ## Controls
 
 Desktop: `WASD`/edge pan · wheel zoom · left-drag box select · right-click order
@@ -141,4 +158,4 @@ GitHub Pages with no COOP/COEP headers.
 - `src/scripts/hud.gd` — HUD, minimap, menus
 - `src/scripts/view3d.gd` — 3D terrain/chunk mesh, fog shader, buildings, vehicles, soldiers, trees, camera
 - `src/scripts/fx.gd` — projected overlay & effects (tracers, explosions, bars, ghosts)
-- `src/tests/selftest.gd` — headless rules suite (140 assertions)
+- `src/tests/selftest.gd` — headless rules suite (157 assertions)

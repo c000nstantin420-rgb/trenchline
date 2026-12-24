@@ -50,6 +50,7 @@ var route_target = null
 var stealth: bool = false
 var reveal_t: float = 0.0
 var immobilized_t: float = 0.0
+var order_q: Array = []
 var mobility: String = "track"
 var _repath: float = 0.0
 var _truck_dest: Vector2 = Vector2(-1, -1)
@@ -316,6 +317,22 @@ func eff_speed() -> float:
 
 # ============================================================ orders
 
+func _apply_order_dict(od: Dictionary) -> void:
+	var tp: String = str(od.get("type", ""))
+	if tp == "move":
+		order_move(od.get("pos", position), false)
+	elif tp == "attack_move":
+		order_move(od.get("pos", position), true)
+	elif tp == "attack_ground":
+		order_attack_ground(od.get("pos", position))
+	elif tp == "attack":
+		var t = od.get("target")
+		if t != null and is_instance_valid(t) and t.alive:
+			order_attack(t)
+	elif tp == "hold":
+		order_hold()
+
+
 func _clear_order() -> void:
 	order = {"type": "idle"}
 	path = PackedVector2Array()
@@ -340,7 +357,14 @@ func order_move(pos: Vector2, attack: bool = false, keep_route: bool = false) ->
 	if role == "air" and kind == "fpv":
 		order_kamikaze(pos)
 		return
+	if game != null and game._queuing() and str(order.get("type", "idle")) not in ["idle", "hold"]:
+		if order_q.size() < 8:
+			order_q.append({"type": "attack_move" if attack else "move", "pos": pos})
+		return
+	order_q.clear()
 	_leave_garrison()
+	if team == 0 and game != null:
+		game.goal("move")
 	if not keep_route and route_target != null:
 		route_target = null
 	order = {"type": "attack_move" if attack else "move", "pos": pos}
@@ -351,6 +375,11 @@ func order_move(pos: Vector2, attack: bool = false, keep_route: bool = false) ->
 func order_attack(t) -> void:
 	if t == null:
 		return
+	if game != null and game._queuing() and str(order.get("type", "idle")) not in ["idle", "hold"]:
+		if order_q.size() < 8:
+			order_q.append({"type": "attack", "target": t})
+		return
+	order_q.clear()
 	if role == "air" and kind == "fpv":
 		order = {"type": "kamikaze", "pos": t.position}
 		return
@@ -364,6 +393,11 @@ func order_attack(t) -> void:
 
 
 func order_attack_ground(pos: Vector2) -> void:
+	if game != null and game._queuing() and str(order.get("type", "idle")) not in ["idle", "hold"]:
+		if order_q.size() < 8:
+			order_q.append({"type": "attack_ground", "pos": pos})
+		return
+	order_q.clear()
 	if role == "air" and kind == "fpv":
 		order_kamikaze(pos)
 		return
@@ -398,6 +432,9 @@ func order_hold() -> void:
 func order_garrison(b) -> void:
 	if b == null or not b.alive:
 		return
+	order_q.clear()
+	if team == 0 and game != null:
+		game.goal("garrison")
 	_leave_garrison()
 	order = {"type": "garrison", "bld": b}
 	_set_path(b.position)
@@ -447,6 +484,8 @@ func order_build(bkind: String, cellv: Vector2i) -> void:
 func order_supply_route(b) -> void:
 	if kind != "truck" or b == null:
 		return
+	if team == 0 and game != null:
+		game.goal("route")
 	route_target = b
 	_truck_dest = Vector2(-1, -1)
 	order_stop()
@@ -484,6 +523,8 @@ func update(dt: float) -> void:
 	if kind == "engineer":
 		_repair_nearby(dt)
 
+	if str(order.get("type", "idle")) == "idle" and not order_q.is_empty():
+		_apply_order_dict(order_q.pop_front())
 	var ot: String = str(order.get("type", "idle"))
 	match ot:
 		"idle", "hold":

@@ -24,6 +24,10 @@ var lbl_cap: Label = null
 var lbl_mode: Label = null
 var btn_pause: Button = null
 var btn_gfx: Button = null
+var btn_snd: Button = null
+var lbl_groups: Label = null
+var goals_panel = null
+var _aux_t: float = 0.0
 var sel_panel = null
 var minimap = null
 var order_bar: HBoxContainer = null
@@ -41,6 +45,20 @@ var pause_lbl: Label = null
 var lbl_end_title: Label = null
 var lbl_end_stats: Label = null
 var order_btns: Dictionary = {}
+
+const ORDER_TIPS := {
+	"move": "Move (right-click). Hold Shift to queue orders.",
+	"attack_move": "Attack-move (A): move and engage anything on the way.",
+	"stop": "Stop (S).",
+	"hold": "Hold position (H).",
+	"trench": "Dig trenches: select infantry and drag a line on the map (T).",
+	"rail": "Lay rail: links depots to HQ so they refill automatically (R).",
+	"bridge": "Build a bridge across water (G).",
+	"pontoon": "Build a temporary floating bridge (P) - 120 s, heavy tanks crawl.",
+	"demolish": "Blow a bridge span (X).",
+	"depot": "Build a forward supply depot - needs an engineer (D).",
+	"bunker": "Build a hardened bunker for infantry (K).",
+}
 
 const ORDER_DEFS := [
 	["move", "Move"], ["attack_move", "Attack"], ["stop", "Stop"], ["hold", "Hold"],
@@ -82,6 +100,15 @@ class Minimap extends Control:
 				continue
 			var col2: Color = Color(0.5, 0.92, 1.0) if u.team == 0 else Color(1.0, 0.45, 0.35)
 			draw_rect(Rect2(u.position.x * sx - 1.5, u.position.y * sy - 1.5, 3.0, 3.0), col2)
+		var now_ms: int = Time.get_ticks_msec()
+		for pg in g.pings:
+			var age: float = float(now_ms - int(pg["t"])) / 1000.0
+			if age > 2.6:
+				continue
+			var pc: Color = pg["c"]
+			pc.a = clampf(1.0 - age / 2.6, 0.0, 1.0)
+			var pp: Vector2 = pg["p"]
+			draw_arc(Vector2(pp.x * sx, pp.y * sy), 2.0 + age * 5.0, 0.0, TAU, 14, pc, 1.5)
 		var vs: Vector2 = hud.get_viewport().get_visible_rect().size
 		var half: Vector2 = vs * 0.5 / g.cam_zoom
 		var cr := Rect2((g.cam_target.x - half.x) * sx, (g.cam_target.y - half.y) * sy, half.x * 2.0 * sx, half.y * 2.0 * sy)
@@ -184,12 +211,69 @@ class SelPanel extends Control:
 			draw_string(f, Vector2(x + 2.0, 36.0), "+%d" % (g.sel.size() - 8), HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color(0.8, 0.86, 0.92))
 
 
+class GoalsPanel extends Control:
+	var hud = null
+
+	func _draw() -> void:
+		var g = hud.game
+		if g == null:
+			return
+		var f: Font = ThemeDB.fallback_font
+		var gv: Dictionary = g.goal_v
+		var rows: Array = [
+			["Move a squad  (right-click ground)", int(gv.get("move", 0)) >= 1],
+			["Dig 5 trench tiles  (T + drag line)", int(gv.get("trench", 0)) >= 5],
+			["Start a supply route (truck + own depot)", int(gv.get("route", 0)) >= 1],
+			["Garrison a house  (infantry + building)", int(gv.get("garrison", 0)) >= 1],
+			["Take a victory-point site  (%d/20 held)" % int(g.objective_total()), int(gv.get("zone", 0)) >= 1],
+			["Destroy an enemy unit  (kills: %d)" % int(g.stats["kills"][0]), int(g.stats["kills"][0]) >= 1],
+		]
+		var done_n: int = 0
+		for r in rows:
+			if bool(r[1]):
+				done_n += 1
+		var all_done: bool = done_n >= rows.size()
+		var w: float = 352.0
+		var h: float = 28.0 if all_done else 34.0 + rows.size() * 17.0
+		draw_rect(Rect2(0, 0, w, h), Color(0.04, 0.058, 0.075, 0.80))
+		draw_rect(Rect2(0, 0, w, h), Color(0.36, 0.62, 0.82, 0.55), false, 1.0)
+		draw_string(f, Vector2(10, 18), "OBJECTIVES  %d/%d" % [done_n, rows.size()], HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color(0.55, 0.88, 1.0) if not all_done else Color(0.55, 0.95, 0.65))
+		if all_done:
+			draw_string(f, Vector2(200, 18), "ALL COMPLETE", HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(0.55, 0.95, 0.65))
+			return
+		var y: float = 40.0
+		var next_open: bool = true
+		for r in rows:
+			var done: bool = bool(r[1])
+			var square := Rect2(10.0, y - 9.0, 9.0, 9.0)
+			if done:
+				draw_rect(square, Color(0.35, 0.85, 0.5))
+				draw_string(f, Vector2(23, y), str(r[0]), HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color(0.52, 0.72, 0.6))
+			else:
+				draw_rect(square, Color(0.25, 0.36, 0.46), false, 1.0)
+				var col: Color = Color(0.92, 0.95, 0.98) if next_open else Color(0.58, 0.66, 0.72)
+				draw_string(f, Vector2(23, y), str(r[0]), HORIZONTAL_ALIGNMENT_LEFT, -1, 11, col)
+				next_open = false
+			y += 17.0
+
+
 func setup(g) -> void:
 	game = g
 	layer = 10
 	terrain_tex = Art.minimap_tex(game.world)
 	_buildRoot()
 	_buildTopBar()
+	goals_panel = GoalsPanel.new()
+	goals_panel.hud = self
+	goals_panel.position = Vector2(10, 66)
+	goals_panel.size = Vector2(352, 150)
+	goals_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	goals_panel.visible = false
+	_root.add_child(goals_panel)
+	lbl_groups = _lbl("", 12, Color(0.72, 0.8, 0.88))
+	lbl_groups.position = Vector2(12, 48)
+	lbl_groups.visible = false
+	_root.add_child(lbl_groups)
 	_buildBottomBar()
 	_buildBuildPanel()
 	_buildToasts()
@@ -290,6 +374,14 @@ func _buildTopBar() -> void:
 		box.add_child(pair[0])
 	box.add_child(lbl_cap)
 	box.add_child(lbl_time)
+	btn_snd = Button.new()
+	btn_snd.text = "SND"
+	_style_btn(btn_snd)
+	btn_snd.custom_minimum_size = Vector2(52, 30)
+	btn_snd.focus_mode = Control.FOCUS_NONE
+	btn_snd.tooltip_text = "Toggle sound and music"
+	btn_snd.pressed.connect(_on_snd)
+	box.add_child(btn_snd)
 	btn_gfx = Button.new()
 	btn_gfx.text = "GFX"
 	_style_btn(btn_gfx)
@@ -340,6 +432,7 @@ func _buildBottomBar() -> void:
 		var id: String = d[0]
 		var b := Button.new()
 		b.text = str(d[1])
+		b.tooltip_text = str(ORDER_TIPS.get(id, ""))
 		b.custom_minimum_size = Vector2(50, 54)
 		b.clip_text = true
 		b.add_theme_font_size_override("font_size", 10)
@@ -482,7 +575,7 @@ func _buildMenu() -> void:
 	var sp := Control.new()
 	sp.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	head.add_child(sp)
-	var ver := _lbl("v0.5.0 · Godot 4.7 · Web · 3D", 12, Color(0.45, 0.52, 0.58))
+	var ver := _lbl("v0.6.0 · Godot 4.7 · Web · 3D", 12, Color(0.45, 0.52, 0.58))
 	ver.size_flags_vertical = Control.SIZE_SHRINK_END
 	head.add_child(ver)
 	var sub := _lbl("Modern Warfare RTS — Supply Lines · Trenches · Steel", 16, Color(0.78, 0.85, 0.9))
@@ -511,15 +604,27 @@ func _buildMenu() -> void:
 	var gap := Control.new()
 	gap.custom_minimum_size = Vector2(0, 4)
 	v.add_child(gap)
+	var dep_row := HBoxContainer.new()
+	dep_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	dep_row.add_theme_constant_override("separation", 10)
+	v.add_child(dep_row)
 	var b := Button.new()
 	b.text = "DEPLOY"
-	b.custom_minimum_size = Vector2(300, 56)
-	b.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	b.custom_minimum_size = Vector2(280, 56)
 	b.focus_mode = Control.FOCUS_NONE
 	b.add_theme_font_size_override("font_size", 22)
 	_style_btn(b, Color(0.4, 0.8, 0.95))
 	b.pressed.connect(_on_deploy)
-	v.add_child(b)
+	dep_row.add_child(b)
+	var db := Button.new()
+	db.text = "AI: " + str(Data.AI_NAMES[clampi(int(Data.AI_LEVEL), 0, 2)])
+	db.custom_minimum_size = Vector2(150, 56)
+	db.focus_mode = Control.FOCUS_NONE
+	db.add_theme_font_size_override("font_size", 16)
+	db.tooltip_text = "OPFOR difficulty - click to cycle"
+	_style_btn(db, Color(0.88, 0.66, 0.4))
+	db.pressed.connect(_on_cycle_ai.bind(db))
+	dep_row.add_child(db)
 
 
 func _buildEnd() -> void:
@@ -580,6 +685,21 @@ func _on_gfx() -> void:
 		game.toggle_gfx()
 
 
+func _on_snd() -> void:
+	if game == null or game.audio == null:
+		return
+	var m: bool = not game.audio.muted
+	game.audio.set_muted(m)
+	btn_snd.text = "MUTE" if m else "SND"
+
+
+func _on_cycle_ai(btn: Button) -> void:
+	Data.AI_LEVEL = (int(Data.AI_LEVEL) + 1) % 3
+	if game != null:
+		game.ai_level = int(Data.AI_LEVEL)
+	btn.text = "AI: " + str(Data.AI_NAMES[int(Data.AI_LEVEL)])
+
+
 func _on_pause() -> void:
 	if game != null and game.state == "play":
 		game.paused = not game.paused
@@ -629,6 +749,7 @@ func _minimap_jump(local_pos: Vector2) -> void:
 	var h: float = minimap.size.y
 	var wp := Vector2(local_pos.x / w * Data.MAP_PX, local_pos.y / h * Data.MAP_PX)
 	game.jump_camera(wp)
+	game.add_ping(wp, Color(0.6, 0.95, 1.0))
 
 
 func toggle_build() -> void:
@@ -726,6 +847,27 @@ func _process(delta: float) -> void:
 	if game == null:
 		return
 	_t += delta
+	_aux_t += delta
+	if _aux_t >= 0.25:
+		_aux_t = 0.0
+		var playing: bool = game.state == "play"
+		if goals_panel != null:
+			goals_panel.visible = playing
+			goals_panel.queue_redraw()
+		if lbl_groups != null:
+			lbl_groups.visible = playing
+			var parts: Array = []
+			for k in game.groups.keys():
+				var cnt: int = 0
+				for u in game.groups[k]:
+					if is_instance_valid(u) and u.alive:
+						cnt += 1
+				if cnt > 0:
+					parts.append("%d:%d" % [int(k), cnt])
+			lbl_groups.text = ("SQUADS  " + "   ".join(parts)) if parts.size() > 0 else ""
+		var now_ms2: int = Time.get_ticks_msec()
+		while game.pings.size() > 0 and now_ms2 - int(game.pings[0]["t"]) > 3000:
+			game.pings.pop_front()
 	if _last_state != game.state:
 		_last_state = game.state
 		_on_state_changed()

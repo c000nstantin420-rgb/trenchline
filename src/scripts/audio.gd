@@ -6,6 +6,7 @@ const RATE := 22050
 const VOICES := 16
 
 var muted := false
+var _music: AudioStreamPlayer = null
 var _bank: Dictionary = {}
 var _voices: Array = []
 var _next := 0
@@ -35,6 +36,47 @@ func set_muted(v: bool) -> void:
 	if muted:
 		for p in _voices:
 			p.stop()
+		if _music != null:
+			_music.stop()
+	elif _music != null and _music.stream != null:
+		_music.play()
+
+
+func start_music() -> void:
+	if _music == null:
+		_music = AudioStreamPlayer.new()
+		_music.stream = _make_music()
+		_music.volume_db = -17.0
+		add_child(_music)
+	if not muted and not _music.playing:
+		_music.play()
+
+
+func _make_music() -> AudioStreamWAV:
+	var n: int = RATE * 6
+	var data := PackedByteArray()
+	data.resize(n * 2)
+	var roots: Array = [55.0, 82.41, 65.41, 98.0]
+	for i in n:
+		var t: float = float(i) / float(RATE)
+		var bar: int = int(t / 1.5) % 4
+		var bt: float = fmod(t, 1.5)
+		var benv: float = clampf(bt / 0.25, 0.0, 1.0) * clampf((1.5 - bt) / 0.5, 0.0, 1.0) * exp(-bt * 1.2)
+		var v: float = 0.0
+		v += sin(TAU * float(roots[bar]) * t) * 0.30 * benv
+		v += sin(TAU * float(roots[bar]) * 1.5 * t + 0.7) * 0.10 * benv
+		v += sin(TAU * 55.0 * t) * 0.16
+		v += sin(TAU * 82.5 * t + 0.4) * 0.07
+		data.encode_s16(i * 2, int(clampf(v * 0.55, -1.0, 1.0) * 32000.0))
+	var st := AudioStreamWAV.new()
+	st.format = AudioStreamWAV.FORMAT_16_BITS
+	st.mix_rate = RATE
+	st.stereo = false
+	st.data = data
+	st.loop_mode = AudioStreamWAV.LOOP_FORWARD
+	st.loop_begin = 0
+	st.loop_end = n
+	return st
 
 
 func play(id: String, at: Vector2 = Vector2.ZERO, vol_db: float = 0.0, pitch: float = 1.0) -> void:

@@ -137,7 +137,7 @@ func _run() -> void:
 	var nato_hq = game.hq_of(0)
 	var op_hq = game.hq_of(1)
 	ok(nato_hq != null and op_hq != null, "both HQs exist")
-	ok(game.units.size() == 14, "starting forces spawned", str(game.units.size()))
+	ok(game.units.filter(func(u): return u.team == 0).size() == 7 and game.units.size() >= 14, "starting forces spawned", str(game.units.size()))
 	var path: PackedVector2Array = world.find_path(nato_hq.position, op_hq.position)
 	ok(path.size() > 40, "path NATO HQ -> OPFOR HQ exists", "%d pts" % path.size())
 	var oc0: Dictionary = game.objective_control()
@@ -844,6 +844,91 @@ func _run() -> void:
 	it.order_move(it.position + Vector2(120, 0))
 	ticks(30 * 3)
 	ok(it.position.distance_to(ip1) > 20.0, "repaired tank drives again", "%.0f px" % it.position.distance_to(ip1))
+
+	# ---------------------------------------------------------- H1. shift-queued orders
+	clear_units()
+	var qunit = mk("rifle", 0, near(Vector2(160, 0)))
+	game.queue_orders = true
+	var qp1: Vector2 = world.nearest_free_point(qunit.position + Vector2(150, 0))
+	var qp2: Vector2 = world.nearest_free_point(qunit.position + Vector2(0, 150))
+	qunit.order_move(qp1)
+	ok(str(qunit.order.get("type", "")) == "move", "first order applied immediately", str(qunit.order.get("type", "")))
+	qunit.order_move(qp2)
+	ok(qunit.order_q.size() == 1 and qunit.order.get("pos") == qp1, "second order is queued, not applied", "q=%d" % qunit.order_q.size())
+	game.queue_orders = false
+	ticks(30 * 26)
+	ok(qunit.position.distance_to(qp2) < 130.0, "queued order executes after the first one finishes", "%.0f px from target 2" % qunit.position.distance_to(qp2))
+
+	# ---------------------------------------------------------- H2. onboarding goals
+	clear_units()
+	game.goal_v.clear()
+	var g_inf = mk("rifle", 0, near(Vector2(100, 120)))
+	g_inf.order_move(world.nearest_free_point(g_inf.position + Vector2(60, 0)))
+	ok(int(game.goal_v.get("move", 0)) >= 1, "goal: move a squad tracked")
+	var gh = null
+	for b in world.buildings:
+		if b.alive and b.team != 0 and bool(b.def.get("garrison", false)):
+			gh = b
+			break
+	ok(gh != null, "garrisonable building exists")
+	if gh != null:
+		g_inf.order_garrison(gh)
+		ok(int(game.goal_v.get("garrison", 0)) >= 1, "goal: garrison order tracked")
+	clear_units()
+	game.pools[0] = {"fuel": 1400.0, "ammo": 1800.0, "men": 500.0}
+	var tg := Vector2i(-1, -1)
+	for yy in range(120, 160):
+		for xx in range(10, 60):
+			if tg.x < 0 and game.work_cell_ok("trench", Vector2i(xx, yy)) and world.elev_at(xx, yy) == 0:
+				tg = Vector2i(xx, yy)
+	var teng = mk("engineer", 0, world.tile_center(tg))
+	teng.position = world.nearest_free_point(world.tile_center(tg))
+	teng.order_work("trench", [tg])
+	ticks(30 * 5)
+	ok(int(game.goal_v.get("trench", 0)) >= 1, "goal: trench tile counted", str(game.goal_v.get("trench", 0)))
+
+	# ---------------------------------------------------------- H3. AI difficulty plumbing
+	ok(Data.AI_NAMES.size() == 3, "three AI difficulty names")
+	var saved_lvl: int = game.ai_level
+	for lv in [0, 1, 2]:
+		game.ai_level = lv
+		ok(game.ai._lvl() == lv, "ai difficulty %d reported" % lv)
+	game.ai_level = saved_lvl
+
+	# ---------------------------------------------------------- H4. double-click selects same kind
+	clear_units()
+	var d1 = mk("rifle", 0, near(Vector2(160, 160)))
+	var d2 = mk("rifle", 0, near(Vector2(232, 160)))
+	game.cam_target = d1.position.lerp(d2.position, 0.5)
+	game.cam_zoom = 1.0
+	game.view3d._update_camera()
+	game.sel = []
+	game._select_at(d1.position + Vector2(0, 2), false)
+	ok(game.sel.size() == 1, "single click selects one squad")
+	game._last_click_ms = Time.get_ticks_msec()
+	game._select_at(d1.position + Vector2(0, 2), false)
+	ok(game.sel.size() >= 2 and game.sel.has(d2), "double-click selects same-type squads on screen", "sel=%d" % game.sel.size())
+
+	# ---------------------------------------------------------- H5. pings + hit feedback
+	game.pings.clear()
+	game.add_ping(Vector2(300, 300), Color(1, 0.3, 0.2))
+	ok(game.pings.size() == 1, "ping recorded")
+	var htarget = mk("truck", 0, near(Vector2(260, -160)))
+	game.on_unit_hit_feedback(htarget, 20.0)
+	ok(game.pings.size() >= 2, "hit feedback adds a minimap ping")
+
+	# ---------------------------------------------------------- H6. engineer repair order via right-click
+	clear_units()
+	var hrt = mk("tank", 0, near(Vector2(140, 140)))
+	hrt.hp = hrt.max_hp * 0.5
+	var hreng = mk("engineer", 0, world.nearest_free_point(hrt.position + Vector2(120, 0)))
+	hreng.position = world.nearest_free_point(hrt.position + Vector2(120, 0))
+	game.sel = [hreng]
+	game._order_at(hrt.position, false)
+	ok(str(hreng.order.get("type", "")) == "move" and hreng.order_q.size() >= 1 and str(hreng.order_q[hreng.order_q.size() - 1].get("type", "")) == "hold", "right-click damaged vehicle sends engineer to repair", str(hreng.order.get("type", "")))
+	var hhp0: float = hrt.hp
+	ticks(30 * 9)
+	ok(hrt.hp > hhp0 + 2.0, "engineer repairs damaged vehicle in place", "%.1f -> %.1f" % [hhp0, hrt.hp])
 
 	# ---------------------------------------------------------- 20. victory points
 	clear_units()

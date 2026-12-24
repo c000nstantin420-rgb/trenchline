@@ -64,6 +64,17 @@ var cam_target: Vector2 = Vector2.ZERO
 var cam_zoom: float = 1.0
 var cam_yaw: float = 0.0
 var cam_pitch: float = 50.0
+var ai_level: int = int(Data.AI_LEVEL)
+var queue_orders: bool = false
+var goal_v: Dictionary = {}
+var pings: Array = []
+var _alert_t: float = -99.0
+var _lost_t: float = -99.0
+var _auto_gfx: bool = false
+var _fps_acc: float = 0.0
+var _fps_n: int = 0
+var _last_click_ms: int = 0
+var _last_click_kind: String = ""
 var gfx_quality: int = 1
 var _pontoon_acc: float = 0.0
 var _shake: float = 0.0
@@ -95,7 +106,7 @@ func _web_status(delta: float) -> void:
 		"fps": int(Engine.get_frames_per_second()), "winner": winner,
 		"vp0": snappedf(float(vp[0]), 0.1), "vp1": snappedf(float(vp[1]), 0.1),
 		"kills0": int(stats.get("kills", [0, 0])[0]), "pools": [int(pools[0]["fuel"]), int(pools[0]["ammo"])],
-		"soldiers": soldiers.size(), "view3d": view3d != null, "gfx": gfx_quality,
+		"soldiers": soldiers.size(), "view3d": view3d != null, "gfx": gfx_quality, "ai": ai_level,
 		"proc_ms": snappedf(Performance.get_monitor(Performance.TIME_PROCESS) * 1000.0, 0.01),
 		"draws": int(Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME)),
 		"prims": int(Performance.get_monitor(Performance.RENDER_TOTAL_PRIMITIVES_IN_FRAME)),
@@ -140,6 +151,7 @@ func _ready() -> void:
 
 	pools = [Data.POOL_START[0].duplicate(), Data.POOL_START[1].duplicate()]
 	stats = {"kills": [0, 0], "built": [0, 0], "lost": [0, 0], "sk": [0, 0]}
+	ai_level = clampi(int(Data.AI_LEVEL), 0, 2)
 	ai = AiScript.new()
 	ai.setup(self, Data.OPFOR)
 
@@ -195,7 +207,9 @@ func start_game() -> void:
 		cam_target = nato_hq.position
 	if op_hq != null:
 		_spawn_start(Data.OPFOR, op_hq)
+		_spawn_vanguard(op_hq, nato_hq)
 	fog.compute(self)
+	audio.start_music()
 	notify("Battlegroup deployed — take ground, win the victory points or storm the OPFOR HQ", Color(0.55, 0.9, 1.0))
 
 
@@ -215,11 +229,35 @@ func _spawn_start(team: int, hq) -> void:
 		spawn_unit(str(roster[i]), team, pos)
 
 
+func _spawn_vanguard(op_hq, nato_hq) -> void:
+	if op_hq == null or nato_hq == null:
+		return
+	var lvl: int = clampi(ai_level, 0, 2)
+	var n: int = [1, 1, 3][lvl]
+	var base: Vector2 = op_hq.position.lerp(nato_hq.position, [0.40, 0.52, 0.60][lvl])
+	var dir: Vector2 = (nato_hq.position - op_hq.position).normalized()
+	var side: Vector2 = dir.rotated(PI * 0.5)
+	for k in n:
+		var pos: Vector2 = world.nearest_free_point(base + side * float(k - n / 2) * 70.0)
+		var vk: String = "at" if (lvl == 2 and k == n - 1) else "rifle"
+		var vu = spawn_unit(vk, Data.OPFOR, pos)
+		if vu != null:
+			vu.set_meta("vanguard", true)
+			vu.order_move(nato_hq.position + Vector2(_rng.randf_range(-120, 120), _rng.randf_range(-120, 120)), true)
+	if lvl == 2:
+		var tp: Vector2 = world.nearest_free_point(base - dir * 120.0)
+		var tu = spawn_unit("tank", Data.OPFOR, tp)
+		if tu != null:
+			tu.set_meta("vanguard", true)
+			tu.order_move(nato_hq.position, true)
+
+
 func spawn_unit(kind: String, team: int, pos: Vector2):
 	var u = UnitScript.new()
 	add_child(u)
 	u.setup(self, kind, team, pos)
 	units.append(u)
+	return u
 	if u.role == "inf":
 		_build_sgrid()
 	return u
@@ -422,10 +460,16 @@ func _vp_step(dt: float) -> void:
 		if float(oc[t]) > total * 0.5:
 			var rate: float = 2.0 if float(oc[t]) > total * 0.75 else 1.0
 			vp[t] = minf(Data.VP_WIN, float(vp[t]) + rate * dt)
+	if float(oc[0]) > 0.0:
+		goal("zone")
 	if float(vp[0]) >= Data.VP_WIN and winner < 0:
 		end_game(0)
 	elif float(vp[1]) >= Data.VP_WIN and winner < 0:
 		end_game(1)
+
+
+func objective_total() -> int:
+	return int(float(objective_control()["total"]))
 
 
 func objective_control() -> Dictionary:
@@ -867,6 +911,8 @@ func finish_work(u, job: String, c: Vector2i) -> void:
 			ok = world.set_trench(c.x, c.y)
 			if ok:
 				fx.smoke(world.tile_center(c), 0.8, 6.0, Color(0.42, 0.36, 0.26, 0.5))
+				if u != null and u.team == 0:
+					goal_v["trench"] = int(goal_v.get("trench", 0)) + 1
 		"rail":
 			ok = world.set_rail(c.x, c.y)
 		"bridge":
@@ -1105,6 +1151,11 @@ func explode(pos: Vector2, radius: float, dmg: float, ap: float, team: int, excl
 
 
 func on_unit_died(u) -> void:
+	if u.team == 0 and state == "play":
+		if time_s - _lost_t > 2.5:
+			_lost_t = time_s
+			notify("Unit lost: " + str(u.def.get("name", u.kind)), Color(1.0, 0.55, 0.45))
+		add_ping(u.position, Color(1.0, 0.3, 0.25))
 	if u.role == "inf":
 		for sd in u.soldiers:
 			sd.alive = false
@@ -1124,8 +1175,29 @@ func on_unit_died(u) -> void:
 	u.queue_free()
 
 
-func on_unit_hit_feedback(_u, _dmg: float) -> void:
-	pass
+func on_unit_hit_feedback(u, _dmg: float) -> void:
+	if u == null or u.team != 0 or state != "play":
+		return
+	add_ping(u.position, Color(1.0, 0.4, 0.3))
+	if time_s - _alert_t > 5.0:
+		_alert_t = time_s
+		notify("Under attack!", Color(1.0, 0.45, 0.35))
+		audio.play("alarm", u.position, -4.0)
+
+
+func _queuing() -> bool:
+	return queue_orders or Input.is_key_pressed(KEY_SHIFT)
+
+
+func goal(id: String, v: int = 1) -> void:
+	if int(goal_v.get(id, 0)) < v:
+		goal_v[id] = v
+
+
+func add_ping(pos: Vector2, col: Color = Color(1.0, 0.85, 0.4)) -> void:
+	pings.append({"p": pos, "c": col, "t": Time.get_ticks_msec()})
+	if pings.size() > 16:
+		pings.pop_front()
 
 
 func on_building_destroyed(b) -> void:
@@ -1269,6 +1341,13 @@ func _unit_at(pos: Vector2, team_filter: int, only_visible: bool) -> Variant:
 func _select_at(pos: Vector2, add: bool) -> void:
 	var u = _unit_at(pos, 0, true)
 	if u != null:
+		var now_ms: int = Time.get_ticks_msec()
+		if not add and now_ms - _last_click_ms < 380 and _last_click_kind == u.kind and u.kind != "engineer":
+			_last_click_ms = 0
+			_select_kind(u.kind)
+			return
+		_last_click_ms = now_ms
+		_last_click_kind = u.kind
 		if add:
 			if not sel.has(u):
 				sel.append(u)
@@ -1288,6 +1367,23 @@ func _select_at(pos: Vector2, add: bool) -> void:
 	if not add:
 		sel = []
 		sel_bld = null
+
+
+func _select_kind(kind: String) -> void:
+	var out: Array = []
+	var vs: Vector2 = get_viewport().get_visible_rect().size
+	var w0: Vector2 = _screen_world(Vector2(0, 0))
+	var w1: Vector2 = _screen_world(Vector2(vs.x, vs.y))
+	var rect: Rect2 = Rect2(w0, w1 - w0).abs().grow(80.0)
+	for u in units:
+		if u.alive and u.team == 0 and u.kind == kind and u.in_transport == null and u.garrison == null and rect.has_point(u.position):
+			out.append(u)
+	if out.is_empty():
+		return
+	sel = out
+	sel_bld = null
+	audio.play("select", Vector2.ZERO, -12.0)
+	notify("%d× %s selected" % [out.size(), str(Data.UNITS[kind]["name"])], Color(0.75, 0.92, 1.0))
 
 
 func _play_ack(u) -> void:
@@ -1398,6 +1494,18 @@ func _order_at(pos: Vector2, attack_move: bool) -> void:
 	# friendly unit: board ifv?
 	var friend = _unit_at(pos, 0, true)
 	if friend != null:
+		if (friend.role == "veh" or friend.role == "arty") and (friend.immobilized_t > 0.0 or friend.hp < friend.max_hp - 1.0):
+			var any_fix: bool = false
+			for u in sel:
+				if u.kind == "engineer" and u != friend:
+					u.order_move(world.nearest_free_point(friend.position + Vector2(48, 0)))
+					u.order_q.append({"type": "hold"})
+					any_fix = true
+			if any_fix:
+				notify("Engineer repairing " + str(friend.def.get("name", friend.kind)), Color(0.75, 0.95, 0.8))
+				fx.ring(friend.position, friend.radius + 8.0, Color(0.5, 0.95, 0.7), 0.5)
+				audio.play("order", Vector2.ZERO, -8.0)
+				return
 		var any_board: bool = false
 		for u in sel:
 			if u.role == "inf" and friend.kind == "ifv" and friend.passenger == null and u != friend:
@@ -1762,6 +1870,19 @@ func _pan_px(d: Vector2) -> Vector2:
 
 
 func _camera_update(delta: float) -> void:
+	if state == "play" and DisplayServer.get_name() != "headless" and not _auto_gfx:
+		_fps_acc += delta
+		_fps_n += 1
+		if _fps_acc >= 4.0:
+			var avg: float = float(_fps_n) / _fps_acc
+			_fps_acc = 0.0
+			_fps_n = 0
+			if gfx_quality > 0 and avg < 23.0:
+				_auto_gfx = true
+				gfx_quality = 0
+				if view3d != null:
+					view3d.apply_gfx(0)
+				notify("Low FPS — shadows auto-disabled (J or GFX re-enables)", Color(0.8, 0.9, 1.0))
 	if Input.is_key_pressed(KEY_Q):
 		cam_yaw += 1.5 * delta
 	if Input.is_key_pressed(KEY_E):

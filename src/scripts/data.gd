@@ -97,6 +97,8 @@ const WHEEL_HILL := 0.75
 const CLIMB_MAX_DIFF := 2
 const TRACK_HIT_CHANCE := 0.2
 const IMMOB_TIME := 30.0
+const AI_NAMES := ["Easy", "Normal", "Hard"]
+static var AI_LEVEL: int = 1
 const MOBILITY := {"tank": "track", "ifv": "track", "truck": "wheel", "howitzer": "wheel", "mlrs": "wheel", "aa": "wheel"}
 
 const UNITS := {

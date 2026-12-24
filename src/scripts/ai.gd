@@ -8,8 +8,8 @@ var team: int = Data.OPFOR
 var enabled: bool = true
 
 var _think_t: float = 1.0
-var _wave_t: float = 34.0
-var _wave_size: int = 5
+var _wave_t: float = 22.0
+var _wave_size: int = 4
 var _drone_t: float = 12.0
 var _depot_cell: Vector2i = Vector2i(-1, -1)
 var _engineer_task: int = 0
@@ -19,7 +19,7 @@ var _staging: bool = false
 var _stage_t: float = 0.0
 var _stage_pos: Vector2 = Vector2.ZERO
 var _stage_target = null
-var _raid_t: float = 45.0
+var _raid_t: float = 28.0
 var _raid_units: Array = []
 var _raid_back_t: float = 0.0
 var _raid_going: bool = false
@@ -32,6 +32,12 @@ func setup(g, t: int) -> void:
 	game = g
 	team = t
 	_rng.seed = 9911 + t
+
+
+func _lvl() -> int:
+	if game != null:
+		return clampi(int(game.ai_level), 0, 2)
+	return clampi(int(Data.AI_LEVEL), 0, 2)
 
 
 func update(dt: float) -> void:
@@ -81,7 +87,8 @@ func _think() -> void:
 
 func _do_production(own: Array, hq) -> void:
 	var q: Array = game.prod_queue[team]
-	if q.size() >= 2 or own.size() >= 48:
+	var lvl: int = _lvl()
+	if q.size() >= [1, 2, 2][lvl] or own.size() >= [26, 44, 58][lvl]:
 		return
 	var pool: Dictionary = game.pools[team]
 	var want: String = _pick_build(own)
@@ -327,7 +334,7 @@ func _do_guerrilla(own: Array, hq) -> void:
 	_raid_t -= 1.5
 	if _raid_t > 0.0:
 		return
-	_raid_t = 55.0
+	_raid_t = [80.0, 52.0, 34.0][_lvl()]
 	# pick a target: a player supply truck, else an isolated player building in AI territory
 	var target_pos: Vector2 = Vector2.ZERO
 	var target_unit = null
@@ -438,7 +445,7 @@ func _do_expand(own: Array, hq) -> void:
 	if best == null:
 		return
 	for u in own:
-		if u.kind != "rifle" or u.garrison != null:
+		if u.kind != "rifle" or u.garrison != null or u.has_meta("vanguard"):
 			continue
 		var ot: String = str(u.order.get("type", "idle"))
 		if ot == "idle" or ot == "hold":
@@ -460,7 +467,7 @@ func _do_waves(own: Array, hq) -> void:
 			if _stage_target != null:
 				var jitter: Vector2 = Vector2(_rng.randf_range(-70, 70), _rng.randf_range(-70, 70))
 				for u in own:
-					if u.kind in ["rifle", "tank", "ifv", "at", "aa"] and u.garrison == null and not _raid_units.has(u):
+					if u.kind in ["rifle", "tank", "ifv", "at", "aa"] and u.garrison == null and not _raid_units.has(u) and not u.has_meta("vanguard"):
 						var ot: String = str(u.order.get("type", "idle"))
 						if ot == "idle" or ot == "hold" or ot == "attack_move" or ot == "move":
 							u.order_move(_stage_target.position + jitter, true)
@@ -468,10 +475,10 @@ func _do_waves(own: Array, hq) -> void:
 	_wave_t -= 1.5
 	if _wave_t > 0.0:
 		return
-	_wave_t = 40.0
+	_wave_t = [58.0, 32.0, 20.0][_lvl()]
 	var army: int = 0
 	for u in own:
-		if u.kind in ["rifle", "tank", "ifv", "at", "aa"] and u.garrison == null and not _raid_units.has(u):
+		if u.kind in ["rifle", "tank", "ifv", "at", "aa"] and u.garrison == null and not _raid_units.has(u) and not u.has_meta("vanguard"):
 			army += 1
 	if army < _wave_size:
 		return
@@ -480,14 +487,14 @@ func _do_waves(own: Array, hq) -> void:
 		return
 	_wave_size = mini(_wave_size + 2, 16)
 	_staging = true
-	_stage_t = 11.0
+	_stage_t = [14.0, 10.0, 7.0][_lvl()]
 	var hq_pos: Vector2 = hq.position
 	_stage_pos = hq_pos.lerp(_stage_target.position, 0.45)
 	_stage_pos = game.world.nearest_free_point(_stage_pos)
 	var right: Vector2 = (_stage_target.position - hq_pos).normalized().rotated(PI * 0.5)
 	for i in own.size():
 		var u = own[i]
-		if u.kind in ["rifle", "tank", "ifv", "at", "aa"] and u.garrison == null and not _raid_units.has(u):
+		if u.kind in ["rifle", "tank", "ifv", "at", "aa"] and u.garrison == null and not _raid_units.has(u) and not u.has_meta("vanguard"):
 			var ot2: String = str(u.order.get("type", "idle"))
 			if ot2 == "idle" or ot2 == "hold" or ot2 == "attack_move" or ot2 == "move":
 				u.order_move(_stage_pos + right * float((i % 7) - 3) * 46.0 + Vector2(_rng.randf_range(-16, 16), _rng.randf_range(-16, 16)), false)
@@ -508,6 +515,8 @@ func _pick_target(hq):
 			"depot": s = 0.8
 			"hq": s = 1.35
 			_: s = 2.0
+		if b.team == -1:
+			s *= 2.6
 		var score: float = b.position.distance_to(hq.position) * s
 		if score < best_score:
 			best_score = score

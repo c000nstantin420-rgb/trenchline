@@ -43,7 +43,7 @@ var order_btns: Dictionary = {}
 
 const ORDER_DEFS := [
 	["move", "Move"], ["attack_move", "Attack"], ["stop", "Stop"], ["hold", "Hold"],
-	["trench", "Trench"], ["rail", "Rail"], ["bridge", "Bridge"], ["demolish", "Demolish"],
+	["trench", "Trench"], ["rail", "Rail"], ["bridge", "Bridge"], ["demolish", "Blow"],
 	["depot", "Depot"], ["bunker", "Bunker"],
 ]
 
@@ -300,7 +300,8 @@ func _buildBottomBar() -> void:
 		var id: String = d[0]
 		var b := Button.new()
 		b.text = str(d[1])
-		b.custom_minimum_size = Vector2(53, 54)
+		b.custom_minimum_size = Vector2(52, 54)
+		b.clip_text = true
 		b.add_theme_font_size_override("font_size", 12)
 		b.focus_mode = Control.FOCUS_NONE
 		_style_btn(b)

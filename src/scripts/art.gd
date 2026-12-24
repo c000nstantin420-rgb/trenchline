@@ -811,3 +811,59 @@ static func _paint_overlay(img: Image, ox: int, oy: int, name: String) -> void:
 							c = c.lightened(0.18)
 				if c.a > 0.03:
 					_opx(img, ox, oy, x, y, c)
+
+# ============================================================ UI textures: vignette + resource icons
+
+static var _vig_tex: ImageTexture = null
+static var _icon_cache: Dictionary = {}
+
+
+static func vignette_tex() -> ImageTexture:
+	if _vig_tex != null:
+		return _vig_tex
+	var n: int = 96
+	var img: Image = Image.create(n, n, false, Image.FORMAT_RGBA8)
+	for y in n:
+		for x in n:
+			var nx: float = (float(x) - float(n - 1) * 0.5) / (float(n - 1) * 0.5)
+			var ny: float = (float(y) - float(n - 1) * 0.5) / (float(n - 1) * 0.5)
+			var d: float = sqrt(nx * nx + ny * ny)
+			var a: float = clampf((d - 0.58) / 0.52, 0.0, 1.0)
+			a = a * a * 0.48
+			img.set_pixel(x, y, Color(0.0, 0.0, 0.0, a))
+	_vig_tex = ImageTexture.create_from_image(img)
+	return _vig_tex
+
+
+static func icon_tex(kind: String) -> ImageTexture:
+	if _icon_cache.has(kind):
+		return _icon_cache[kind]
+	var img: Image = Image.create(12, 12, false, Image.FORMAT_RGBA8)
+	img.fill(Color(0, 0, 0, 0))
+	match kind:
+		"fuel":
+			var c := Color(0.98, 0.78, 0.32)
+			_rect(img, 2, 4, 8, 7, c)
+			_rect(img, 4, 2, 3, 2, c)
+			_rect(img, 8, 3, 2, 2, Color(0.72, 0.55, 0.2))
+			_rect(img, 4, 6, 4, 1, Color(0.25, 0.18, 0.1))
+			_rect(img, 4, 8, 4, 1, Color(0.25, 0.18, 0.1))
+		"ammo":
+			var c2 := Color(0.62, 0.86, 1.0)
+			for bx in [1, 5, 9]:
+				_rect(img, bx, 4, 2, 7, c2)
+				_rect(img, bx, 2, 2, 2, Color(0.85, 0.93, 1.0))
+				_rect(img, bx, 7, 2, 4, Color(0.5, 0.68, 0.82))
+		"men":
+			var c3 := Color(0.64, 0.94, 0.68)
+			_circle(img, 6.0, 5.0, 3.4, c3)
+			_rect(img, 2, 7, 8, 2, Color(0.42, 0.7, 0.46))
+			_rect(img, 4, 9, 4, 2, Color(0.42, 0.7, 0.46))
+		"vp":
+			var pole := Color(0.72, 0.74, 0.78)
+			_rect(img, 2, 1, 2, 10, pole)
+			_rect(img, 4, 1, 7, 5, Color(0.95, 0.78, 1.0))
+			_rect(img, 4, 4, 5, 2, Color(0.74, 0.55, 0.85))
+	var tex: ImageTexture = ImageTexture.create_from_image(img)
+	_icon_cache[kind] = tex
+	return tex

@@ -22,6 +22,9 @@ var terrain_mat: ShaderMaterial
 var trees_mat: ShaderMaterial
 var ovl_mat: ShaderMaterial
 var ground_tex: ImageTexture
+var hmap_tex: ImageTexture
+var _trees2: MultiMeshInstance3D
+var _smoke_acc: float = 0.0
 var fog_img: Image
 var fog_tex: ImageTexture
 var _fog_ver: int = -1
@@ -79,6 +82,7 @@ func _make_terrain_mats() -> void:
 	sh.code = """shader_type spatial;
 render_mode cull_disabled, diffuse_lambert, specular_disabled;
 uniform sampler2D ground : filter_linear, repeat_disable;
+uniform sampler2D hmap : filter_linear, repeat_disable;
 uniform sampler2D fog3d : filter_linear, repeat_disable;
 varying vec3 wpos;
 varying float rock;
@@ -94,6 +98,21 @@ void fragment() {
 	t *= 0.85 + 0.30 * n;
 	vec3 rk = vec3(0.30, 0.29, 0.27) * (0.75 + 0.45 * n);
 	t = mix(t, rk, clamp(rock, 0.0, 1.0));
+	vec4 hm = texture(hmap, uv);
+	float el = hm.r * 4.0;
+	float cont = fract(el);
+	float cl = smoothstep(0.84, 0.94, cont) * (1.0 - smoothstep(0.965, 1.0, cont)) * step(0.05, el);
+	t = mix(t, t * 0.60, cl * 0.50);
+	t *= 1.0 + 0.05 * el * 0.25;
+	if (hm.g > 0.5) {
+		float wv = h21(floor(wpos.xz * 6.0 + vec2(TIME * 0.9, TIME * 0.35)));
+		float wv2 = h21(floor(wpos.xz * 3.0 - vec2(TIME * 0.4, TIME * 0.2)) + 3.0);
+		t = mix(t, t * (0.75 + 0.5 * wv) + vec3(0.03, 0.06, 0.07) * wv2, 0.85);
+		t += vec3(0.10, 0.14, 0.16) * smoothstep(0.86, 0.98, wv) * (0.7 + 0.3 * sin(TIME * 1.3 + wpos.x * 1.7 + wpos.z * 1.1));
+	} else {
+		float nw = texture(hmap, uv + vec2(0.0045, 0.0045)).g + texture(hmap, uv - vec2(0.0045, 0.0045)).g;
+		t = mix(t, vec3(0.47, 0.49, 0.44), clamp(nw, 0.0, 1.0) * 0.30);
+	}
 	vec3 f = texture(fog3d, uv).rgb;
 	float lit = smoothstep(0.35, 0.9, f.r);
 	float seen = smoothstep(0.0, 0.35, f.g);
@@ -170,6 +189,7 @@ func _mat_acc(key: String, team: int) -> StandardMaterial3D:
 
 func build_world() -> void:
 	_bake_ground()
+	_build_hmap()
 	ovl_mat.set_shader_parameter("atlas", Art.overlay_atlas())
 	var nx: int = int(ceil(float(Data.MAPW) / float(CHUNK)))
 	var nz: int = int(ceil(float(Data.MAPH) / float(CHUNK)))
@@ -187,7 +207,7 @@ func _bake_ground() -> void:
 	var w = game.world
 	var pal: Array = [
 		Color(0.245, 0.315, 0.195), Color(0.42, 0.36, 0.215), Color(0.115, 0.175, 0.10),
-		Color(0.345, 0.325, 0.29), Color(0.27, 0.265, 0.25), Color(0.085, 0.20, 0.30),
+		Color(0.345, 0.325, 0.29), Color(0.27, 0.265, 0.25), Color(0.065, 0.165, 0.255),
 		Color(0.25, 0.205, 0.145),
 	]
 	var water_i: int = Data.G_WATER
@@ -269,6 +289,8 @@ func _bake_ground() -> void:
 					sh = maxf(sh, 1.0 - (1.0 - v) / 0.32)
 				if sh > 0.0:
 					c = c.lerp(Color(0.22, 0.36, 0.40), clampf(sh, 0.0, 1.0) * 0.45)
+					if sh > 0.72:
+						c = c.lerp(Color(0.58, 0.64, 0.62), (sh - 0.72) * 1.5)
 			elif g == town_i:
 				c = c * 0.98
 			elif g == mud_i:
@@ -287,6 +309,24 @@ func _bake_ground() -> void:
 	var img: Image = Image.create_from_data(W, W, false, Image.FORMAT_RGBA8, data)
 	ground_tex = ImageTexture.create_from_image(img)
 	terrain_mat.set_shader_parameter("ground", ground_tex)
+
+
+func _build_hmap() -> void:
+	var n: int = Data.MAPW
+	var data := PackedByteArray()
+	data.resize(n * n * 4)
+	var elev: PackedByteArray = game.world.elev
+	var ground: PackedByteArray = game.world.ground
+	var strct: PackedByteArray = game.world.strct
+	for i in n * n:
+		data[i * 4] = int(float(elev[i]) / float(Data.ELEV_MAX) * 255.0)
+		var wat: bool = ground[i] == Data.G_WATER and strct[i] != Data.S_BRIDGE and strct[i] != Data.S_PONTOON
+		data[i * 4 + 1] = 255 if wat else 0
+		data[i * 4 + 2] = 0
+		data[i * 4 + 3] = 255
+	var img: Image = Image.create_from_data(n, n, false, Image.FORMAT_RGBA8, data)
+	hmap_tex = ImageTexture.create_from_image(img)
+	terrain_mat.set_shader_parameter("hmap", hmap_tex)
 
 
 func corner_h(cx: int, cy: int) -> float:
@@ -398,7 +438,7 @@ func _build_chunk(cc: Vector2i) -> void:
 			var spread: float = hs_max - hs_min
 			var hv: int = w.elev[i]
 			var sh: float = 0.985 + 0.015 * float((x * 31 + y * 17) % 4) / 3.0 + float(hv) * 0.02
-			sh *= 1.0 - clampf(spread * 0.50, 0.0, 0.32)
+			sh *= 1.0 - clampf(spread * 0.62, 0.0, 0.42)
 			var rk: float = clampf((spread - 0.20) * 2.2, 0.0, 0.9)
 			var col := Color(sh, sh, sh, rk)
 			var xf: float = float(x)
@@ -487,10 +527,10 @@ func _add_cone(st: SurfaceTool, base_y: float, r: float, hgt: float, col: Color,
 		st.add_vertex(p1)
 
 
-func _pine_mesh() -> ArrayMesh:
+func _pine_mesh(tone: float = 1.0) -> ArrayMesh:
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	var trunk := Color(0.26, 0.18, 0.11)
+	var trunk := Color(0.26, 0.18, 0.11) * tone
 	for k in 4:
 		var a0: float = TAU * float(k) / 4.0
 		var a1: float = TAU * float(k + 1) / 4.0
@@ -506,38 +546,126 @@ func _pine_mesh() -> ArrayMesh:
 		st.add_vertex(t0)
 		st.add_vertex(t2)
 		st.add_vertex(t3)
-	_add_cone(st, 0.38, 0.62, 1.05, Color(0.19, 0.33, 0.16), 4)
-	_add_cone(st, 1.05, 0.40, 0.85, Color(0.24, 0.39, 0.19), 4)
+	_add_cone(st, 0.38, 0.62, 1.05, Color(0.19, 0.33, 0.16) * tone, 4)
+	_add_cone(st, 1.05, 0.40, 0.85, Color(0.24, 0.39, 0.19) * tone, 4)
 	st.generate_normals()
 	return st.commit()
 
 
-func _build_trees() -> void:
-	var w = game.world
-	var keep: Array = []
-	for y in range(1, Data.MAPH - 1):
-		for x in range(1, Data.MAPW - 1):
-			var i: int = y * Data.MAPW + x
-			if w.ground[i] == Data.G_FOREST and w.strct[i] == 0 and w.bi[i] == 0:
-				if ((x * 73856093) ^ (y * 19349663)) % 100 < 55:
-					keep.append(Vector2i(x, y))
+func _bush_mesh() -> ArrayMesh:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	_add_cone(st, 0.0, 0.48, 0.56, Color(0.22, 0.34, 0.17), 4)
+	st.generate_normals()
+	return st.commit()
+
+
+func _rock_mesh() -> ArrayMesh:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var seg: int = 5
+	var ring_y: float = 0.15
+	var ring_r: float = 0.34
+	var top := Vector3(0.0, 0.54, 0.0)
+	var bot := Vector3(0.0, -0.12, 0.0)
+	for k in seg:
+		var a0: float = TAU * float(k) / float(seg)
+		var a1: float = TAU * float(k + 1) / float(seg)
+		var p0 := Vector3(cos(a0) * ring_r, ring_y, sin(a0) * ring_r)
+		var p1 := Vector3(cos(a1) * ring_r, ring_y, sin(a1) * ring_r)
+		st.set_color(Color(0.38, 0.37, 0.35))
+		st.add_vertex(p0)
+		st.set_color(Color(0.52, 0.50, 0.47))
+		st.add_vertex(top)
+		st.set_color(Color(0.45, 0.43, 0.41))
+		st.add_vertex(p1)
+		st.set_color(Color(0.38, 0.37, 0.35))
+		st.add_vertex(p0)
+		st.set_color(Color(0.30, 0.29, 0.28))
+		st.add_vertex(bot)
+		st.set_color(Color(0.45, 0.43, 0.41))
+		st.add_vertex(p1)
+	st.generate_normals()
+	return st.commit()
+
+
+func _mm_pines(cells: Array, mesh: ArrayMesh) -> MultiMesh:
 	var mm := MultiMesh.new()
 	mm.transform_format = MultiMesh.TRANSFORM_3D
-	mm.mesh = _pine_mesh()
-	mm.instance_count = keep.size()
-	for k in keep.size():
-		var c: Vector2i = keep[k]
+	mm.mesh = mesh
+	mm.instance_count = cells.size()
+	for k in cells.size():
+		var c: Vector2i = cells[k]
 		var jx: float = float((c.x * 13 + c.y * 7) % 10) * 0.03 - 0.15
 		var jz: float = float((c.x * 7 + c.y * 11) % 10) * 0.03 - 0.15
 		var sc: float = 0.72 + float((c.x * 3 + c.y * 5) % 5) * 0.11
 		var gy: float = ground_y(Vector2((float(c.x) + 0.5 + jx) * TS, (float(c.y) + 0.5 + jz) * TS))
 		var b := Basis.IDENTITY.scaled(Vector3(sc, sc, sc)).rotated(Vector3.UP, float((c.x + c.y) % 7) * 0.6)
 		mm.set_instance_transform(k, Transform3D(b, Vector3(float(c.x) + 0.5 + jx, gy - 0.04, float(c.y) + 0.5 + jz)))
+	return mm
+
+
+func _mm_static(cells: Array, mesh: ArrayMesh, hash_a: int, hash_b: int, scale_base: float, lift: float) -> MultiMeshInstance3D:
+	var m := MultiMesh.new()
+	m.transform_format = MultiMesh.TRANSFORM_3D
+	m.mesh = mesh
+	m.instance_count = cells.size()
+	for k in cells.size():
+		var c: Vector2i = cells[k]
+		var ox: float = float((c.x * 7 + c.y * 3) % 8) * 0.05 - 0.2
+		var oz: float = float((c.y * 5 + c.x * 3) % 8) * 0.05 - 0.2
+		var sc: float = scale_base + float((c.x * hash_a + c.y * hash_b) % 5) * 0.14
+		var mn := minf(3.0, absf(float((c.x * 3 + c.y * 5) % 7)))
+		var b := Basis.IDENTITY.scaled(Vector3(sc, sc * 0.88, sc)).rotated(Vector3.UP, mn * 0.45)
+		var px: float = float(c.x) + 0.5 + ox
+		var pz: float = float(c.y) + 0.5 + oz
+		m.set_instance_transform(k, Transform3D(b, Vector3(px, ground_y(Vector2(px * TS, pz * TS)) + lift, pz)))
+	var mi := MultiMeshInstance3D.new()
+	mi.multimesh = m
+	mi.material_override = trees_mat
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(mi)
+	return mi
+
+
+func _build_trees() -> void:
+	var w = game.world
+	var keep_a: Array = []
+	var keep_b: Array = []
+	var bushes: Array = []
+	var rocks: Array = []
+	for y in range(1, Data.MAPH - 1):
+		for x in range(1, Data.MAPW - 1):
+			var i: int = y * Data.MAPW + x
+			if w.ground[i] == Data.G_FOREST and w.strct[i] == 0 and w.bi[i] == 0:
+				if ((x * 73856093) ^ (y * 19349663)) % 100 < 55:
+					if (x * 13 + y * 29) % 2 == 0:
+						keep_a.append(Vector2i(x, y))
+					else:
+						keep_b.append(Vector2i(x, y))
+				if ((x * 911 + y * 337) % 100) < 42:
+					bushes.append(Vector2i(x, y))
+			elif w.ground[i] != Data.G_WATER and w.strct[i] == 0 and w.bi[i] == 0:
+				if ((x * 577 + y * 811) % 997) < 60:
+					var h00: float = corner_h(x, y)
+					var h10: float = corner_h(x + 1, y)
+					var h01: float = corner_h(x, y + 1)
+					var h11: float = corner_h(x + 1, y + 1)
+					var sp: float = maxf(maxf(h00, h10), maxf(h01, h11)) - minf(minf(h00, h10), minf(h01, h11))
+					if sp >= 0.38 or (w.elev[i] >= 3 and (x + y) % 3 == 0):
+						rocks.append(Vector2i(x, y))
 	_trees = MultiMeshInstance3D.new()
-	_trees.multimesh = mm
+	_trees.multimesh = _mm_pines(keep_a, _pine_mesh(0.85))
 	_trees.material_override = trees_mat
 	_trees.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(_trees)
+	_trees2 = MultiMeshInstance3D.new()
+	_trees2.multimesh = _mm_pines(keep_b, _pine_mesh(1.12))
+	_trees2.material_override = trees_mat
+	_trees2.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(_trees2)
+	_mm_static(bushes, _bush_mesh(), 7, 3, 0.85, -0.02)
+	_mm_static(rocks, _rock_mesh(), 3, 11, 0.85, -0.05)
 
 
 func _update_dirty() -> void:
@@ -577,7 +705,7 @@ var _last_tick: int = -1
 var _warm: int = 0
 
 
-func _process(_delta: float) -> void:
+func _process(delta: float) -> void:
 	if game == null:
 		return
 	_update_camera()
@@ -589,6 +717,18 @@ func _process(_delta: float) -> void:
 		_sync_buildings()
 		_sync_units()
 		_sync_soldiers()
+	_smoke_acc += delta
+	if _smoke_acc >= 0.4:
+		_smoke_acc = 0.0
+		if game.state == "play":
+			for u in game.units:
+				if u.alive and u.visible and u.role != "inf" and u.hp < u.max_hp * 0.5:
+					if u.team == 0 or game.unit_visible_to(u, 0):
+						game.fx.smoke(u.position + Vector2(4, -2), 1.4, 5.0, Color(0.13, 0.13, 0.14, 0.5))
+			for b in game.world.buildings:
+				if b.alive and b.hp < b.max_hp * 0.5:
+					if b.team == 0 or game.fog.explored_at(0, Vector2i(b.cx + int(b.w / 2), b.cy + int(b.h / 2))):
+						game.fx.smoke(b.position + Vector2(float(b.w) * 7.0, -float(b.h) * 6.0), 1.6, 9.0, Color(0.14, 0.14, 0.15, 0.5))
 
 
 func apply_gfx(q: int) -> void:
@@ -717,12 +857,14 @@ func _make_building(b) -> Dictionary:
 	match b.kind:
 		"house":
 			var hgt: float = 0.46 + 0.10 * float((b.cx * 3 + b.cy * 5) % 3)
-			_box(root, Vector3(w3, hgt, d3), Vector3(0, hgt * 0.5, 0), wall)
+			var wmat: Material = wall if (b.cx + b.cy) % 3 != 0 else _mat("bwall2", Color(0.50, 0.46, 0.40))
+			_box(root, Vector3(w3, hgt, d3), Vector3(0, hgt * 0.5, 0), wmat)
 			var pm := PrismMesh.new()
 			pm.size = Vector3(w3 * 1.04, 0.40, d3 * 1.04)
 			var rmi := MeshInstance3D.new()
 			rmi.mesh = pm
-			rmi.material_override = roof
+			var rooft: Array = [roof, _mat("broof_slate", Color(0.24, 0.26, 0.29)), _mat("broof_terra", Color(0.45, 0.24, 0.16))]
+			rmi.material_override = rooft[(b.cx * 7 + b.cy * 3) % 3]
 			rmi.position = Vector3(0, hgt + 0.20, 0)
 			root.add_child(rmi)
 			var win := _mat("bwin", Color(0.16, 0.2, 0.24))
@@ -735,6 +877,8 @@ func _make_building(b) -> Dictionary:
 			band_y = hgt - 0.09
 		"hq":
 			_box(root, Vector3(w3, 0.9, d3), Vector3(0, 0.45, 0), conc)
+			_box(root, Vector3(w3 * 0.72, 0.11, 0.05), Vector3(0, 0.62, d3 * 0.5 + 0.03), dark)
+			_box(root, Vector3(w3 * 0.72, 0.11, 0.05), Vector3(0, 0.62, -d3 * 0.5 - 0.03), dark)
 			_box(root, Vector3(w3 * 0.42, 0.45, d3 * 0.42), Vector3(0, 1.12, 0), wall)
 			_cyl(root, 0.035, 1.5, Vector3(w3 * 0.32, 1.6, -d3 * 0.32), steel)
 			_cyl(root, 0.42, 0.08, Vector3(w3 * 0.32, 2.36, -d3 * 0.32), _mat("bradar", Color(0.42, 0.46, 0.48)), Vector3(0.4, 0, 0))
@@ -762,6 +906,14 @@ func _make_building(b) -> Dictionary:
 			band_y = 0.15
 		"factory":
 			_box(root, Vector3(w3, 0.85, d3), Vector3(0, 0.43, 0), conc)
+			for sx in [-1.0, 0.0, 1.0]:
+				var sp := PrismMesh.new()
+				sp.size = Vector3(w3 * 0.31, 0.30, d3 * 0.94)
+				var sm := MeshInstance3D.new()
+				sm.mesh = sp
+				sm.material_override = steel
+				sm.position = Vector3(sx * w3 * 0.33, 0.99, 0)
+				root.add_child(sm)
 			_cyl(root, 0.11, 1.2, Vector3(-w3 * 0.28, 1.4, -d3 * 0.2), dark)
 			_cyl(root, 0.11, 1.0, Vector3(w3 * 0.05, 1.3, -d3 * 0.2), dark)
 			_box(root, Vector3(0.55, 0.5, 0.05), Vector3(0.0, 0.25, d3 * 0.5 + 0.02), dark)
@@ -778,6 +930,12 @@ func _make_building(b) -> Dictionary:
 		"bunker":
 			_box(root, Vector3(w3, 0.3, d3), Vector3(0, 0.15, 0), conc)
 			_box(root, Vector3(w3 * 0.6, 0.16, d3 * 0.5), Vector3(0, 0.36, 0), conc)
+			_box(root, Vector3(w3 * 0.42, 0.055, 0.05), Vector3(0, 0.2, d3 * 0.5 + 0.03), dark)
+			_box(root, Vector3(w3 * 0.42, 0.055, 0.05), Vector3(0, 0.2, -d3 * 0.5 - 0.03), dark)
+			var bag := _mat("bsand", Color(0.60, 0.53, 0.38))
+			_box(root, Vector3(0.34, 0.12, 0.2), Vector3(-w3 * 0.36, 0.08, d3 * 0.44), bag)
+			_box(root, Vector3(0.30, 0.11, 0.18), Vector3(w3 * 0.34, 0.08, d3 * 0.46), bag)
+			_box(root, Vector3(0.32, 0.11, 0.18), Vector3(w3 * 0.36, 0.07, -d3 * 0.44), bag)
 			top_y = 0.3
 			band_y = 0.23
 		_:
@@ -867,6 +1025,9 @@ func _make_unit(u) -> Dictionary:
 			_wheels(hull, 5, 0.48, 0.335, 0.135, 0.13, dark)
 			_cyl(turret, 0.14, 0.05, Vector3(-0.14, 0.85, 0.1), steel)
 			_box(hull, Vector3(0.36, 0.1, 0.24), Vector3(-0.42, 0.67, 0.0), cargo)
+			_cyl(turret, 0.088, 0.24, Vector3(1.33, 0.70, 0), dark, Vector3(0, 0, PI * 0.5))
+			_cyl(turret, 0.012, 0.8, Vector3(-0.16, 1.24, 0.16), steel)
+			_box(turret, Vector3(0.16, 0.15, 0.42), Vector3(-0.37, 0.74, 0), cargo)
 			ent["turret"] = turret
 		"ifv":
 			_box(hull, Vector3(1.28, 0.40, 0.76), Vector3(0, 0.38, 0), tmat)
@@ -878,6 +1039,7 @@ func _make_unit(u) -> Dictionary:
 			_wheels(hull, 4, 0.42, 0.315, 0.14, 0.13, dark)
 			_cyl(turret, 0.11, 0.05, Vector3(-0.08, 0.78, 0.0), steel)
 			_box(hull, Vector3(0.3, 0.1, 0.2), Vector3(0.32, 0.62, 0.0), cargo)
+			_cyl(turret, 0.01, 0.6, Vector3(-0.16, 1.08, -0.12), steel)
 			ent["turret"] = turret
 		"truck":
 			_box(hull, Vector3(1.32, 0.18, 0.70), Vector3(0, 0.2, 0), dark)

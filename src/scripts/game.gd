@@ -883,7 +883,8 @@ func finish_work(u, job: String, c: Vector2i) -> void:
 
 func finish_build(u, bkind: String, c: Vector2i) -> void:
 	if not world.can_place(bkind, c.x, c.y):
-		notify("No space to build " + str(Data.BUILDINGS.get(bkind, {}).get("name", bkind)), Color(1, 0.6, 0.4))
+		if u.team == 0:
+			notify("No space to build " + str(Data.BUILDINGS.get(bkind, {}).get("name", bkind)), Color(1, 0.6, 0.4))
 		return
 	var b = world.add_building(bkind, c.x, c.y, u.team)
 	audio.play("build", b.position, 0.0)

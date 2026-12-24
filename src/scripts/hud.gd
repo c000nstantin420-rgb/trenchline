@@ -238,6 +238,13 @@ func _buildRoot() -> void:
 	_root.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_root.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(_root)
+	var vg := TextureRect.new()
+	vg.texture = Art.vignette_tex()
+	vg.set_anchors_preset(Control.PRESET_FULL_RECT)
+	vg.stretch_mode = TextureRect.STRETCH_SCALE
+	vg.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	vg.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_root.add_child(vg)
 
 
 func _buildTopBar() -> void:
@@ -253,7 +260,7 @@ func _buildTopBar() -> void:
 	box.offset_right = -12.0
 	box.offset_top = 4.0
 	box.offset_bottom = -4.0
-	box.add_theme_constant_override("separation", 14)
+	box.add_theme_constant_override("separation", 8)
 	top_bar.add_child(box)
 	var accent_line := ColorRect.new()
 	accent_line.color = Color(0.28, 0.58, 0.78, 0.55)
@@ -273,10 +280,14 @@ func _buildTopBar() -> void:
 	lbl_vp = _lbl("VP 0:0", 14, Color(0.95, 0.78, 1.0))
 	lbl_cap = _lbl("0/60", 13, Color(0.75, 0.8, 0.85))
 	lbl_time = _lbl("00:00", 14, Color(0.85, 0.9, 0.95))
-	box.add_child(lbl_fuel)
-	box.add_child(lbl_ammo)
-	box.add_child(lbl_men)
-	box.add_child(lbl_vp)
+	for pair in [[lbl_fuel, "fuel"], [lbl_ammo, "ammo"], [lbl_men, "men"], [lbl_vp, "vp"]]:
+		var ic := TextureRect.new()
+		ic.texture = Art.icon_tex(str(pair[1]))
+		ic.custom_minimum_size = Vector2(15, 15)
+		ic.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		ic.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		box.add_child(ic)
+		box.add_child(pair[0])
 	box.add_child(lbl_cap)
 	box.add_child(lbl_time)
 	btn_gfx = Button.new()

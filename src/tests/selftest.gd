@@ -628,6 +628,92 @@ func _run() -> void:
 	ok(moved_n == 5, "all soldiers march with the squad", "%d/5 moved" % moved_n)
 	ok(far_off < 45.0, "soldiers hold squad formation", "max %.0f px off" % far_off)
 
+	# ---------------------------------------------------------- F1. vehicles cross bridges
+	clear_units()
+	clear_depots()
+	var br := Vector2i(-1, -1)
+	var bank_a := Vector2i(-1, -1)
+	var bank_b := Vector2i(-1, -1)
+	for d in [Vector2i(1, 0), Vector2i(0, 1)]:
+		for b0 in world.bridge_sites:
+			if bank_a.x >= 0:
+				break
+			if world.strct_at(b0.x, b0.y) != Data.S_BRIDGE:
+				continue
+			var lo: Vector2i = b0
+			while world.strct_at(lo.x - d.x, lo.y - d.y) == Data.S_BRIDGE:
+				lo -= d
+			var hi: Vector2i = b0
+			while world.strct_at(hi.x + d.x, hi.y + d.y) == Data.S_BRIDGE:
+				hi += d
+			var ca: Vector2i = lo - d
+			var cb: Vector2i = hi + d
+			if world.in_bounds(ca.x, ca.y) and world.in_bounds(cb.x, cb.y) and not world.is_solid_cell(ca) and not world.is_solid_cell(cb) and world.ground_at(ca.x, ca.y) != Data.G_WATER and world.ground_at(cb.x, cb.y) != Data.G_WATER and world.ground_at(ca.x, ca.y) != Data.G_FOREST and world.ground_at(cb.x, cb.y) != Data.G_FOREST and world.strct_at(ca.x, ca.y) == 0 and world.strct_at(cb.x, cb.y) == 0:
+				br = b0
+				bank_a = ca
+				bank_b = cb
+	ok(bank_a.x >= 0, "bridge with clear banks found", "%s -> %s" % [str(bank_a), str(bank_b)])
+	var tank_b = mk("tank", 0, world.tile_center(bank_a))
+	tank_b.position = world.tile_center(bank_a)
+	var pth_b: PackedVector2Array = world.find_path(tank_b.position, world.tile_center(bank_b), true)
+	var has_bridge_cell: bool = false
+	for pt in pth_b:
+		if world.strct_at(world.cell_of(pt).x, world.cell_of(pt).y) == Data.S_BRIDGE:
+			has_bridge_cell = true
+	ok(has_bridge_cell, "vehicle path runs across the bridge deck", "%d pts" % pth_b.size())
+	ok(is_equal_approx(world.speed_mul(br), 1.0), "bridge deck is drivable (speed mul 1.0)", "%.2f" % world.speed_mul(br))
+	tank_b.order_move(world.tile_center(bank_b))
+	ticks(30 * 12)
+	ok(tank_b.position.distance_to(world.tile_center(bank_b)) < 40.0, "tank drove over the bridge to the far bank", "%.0f px, cell %s" % [tank_b.position.distance_to(world.tile_center(bank_b)), str(tank_b.cell())])
+
+	# ---------------------------------------------------------- F2. vehicles may not enter forest
+	clear_units()
+	var fc1 := Vector2i(-1, -1)
+	var gc1 := Vector2i(-1, -1)
+	for yy in range(30, 170):
+		for xx in range(10, 180):
+			if fc1.x >= 0:
+				break
+			var i3: int = yy * Data.MAPW + xx
+			if world.ground[i3] == Data.G_FOREST and world.strct[i3] == 0 and world.bi[i3] == 0 and world.elev[i3] == 0:
+				var lc := Vector2i(xx - 1, yy)
+				var li2: int = lc.y * Data.MAPW + lc.x
+				if world.ground[li2] == Data.G_GRASS and world.strct[li2] == 0 and world.bi[li2] == 0 and world.elev[li2] == 0:
+					fc1 = Vector2i(xx, yy)
+					gc1 = lc
+		if fc1.x >= 0:
+			break
+	ok(fc1.x >= 0, "forest with open grass neighbour found", str(fc1))
+	var tank_f = mk("tank", 0, world.tile_center(gc1))
+	tank_f.position = world.tile_center(gc1)
+	tank_f.order_move(world.tile_center(fc1))
+	ticks(30 * 7)
+	var tc_now: int = world.ground_at(tank_f.cell().x, tank_f.cell().y)
+	ok(tc_now != Data.G_FOREST, "tank never enters a forest tile", "cell %s ground %d" % [str(tank_f.cell()), tc_now])
+	ok(tank_f.position.distance_to(world.tile_center(fc1)) > 24.0, "tank stops at the forest edge", "%.0f px from forest centre" % tank_f.position.distance_to(world.tile_center(fc1)))
+	var pv: PackedVector2Array = world.find_path(hq0().position + Vector2(200, 0), game.hq_of(1).position, true)
+	var pf: bool = false
+	for pt in pv:
+		if world.ground_at(world.cell_of(pt).x, world.cell_of(pt).y) == Data.G_FOREST:
+			pf = true
+	ok(pv.size() > 20 and not pf, "vehicle path routes around every forest tile", "%d pts" % pv.size())
+	var pi2: PackedVector2Array = world.find_path(hq0().position + Vector2(200, 0), game.hq_of(1).position, false)
+	ok(pi2.size() > 20, "infantry path exists", "%d pts" % pi2.size())
+
+	# ---------------------------------------------------------- F3. camera yaw rotates the view
+	clear_units()
+	game.cam_target = hq0().position
+	game.cam_zoom = 1.0
+	game.cam_yaw = 0.9
+	game.view3d._update_camera()
+	var vp_c: Vector2 = game.get_viewport().get_visible_rect().size * 0.5
+	var sw: Vector2 = game.view3d.screen_to_world(vp_c)
+	ok(sw.distance_to(game.cam_target) < 60.0, "yawed camera: screen centre still maps to cam_target", "%.0f px off" % sw.distance_to(game.cam_target))
+	game.cam_yaw = 0.0
+	game.view3d._update_camera()
+	var sw0: Vector2 = game.view3d.screen_to_world(vp_c)
+	ok(sw0.distance_to(game.cam_target) < 60.0, "reset camera still centred", "%.0f px off" % sw0.distance_to(game.cam_target))
+
 	# ---------------------------------------------------------- 20. victory points
 	clear_units()
 	for b in world.buildings:

@@ -362,7 +362,8 @@ func _update_camera() -> void:
 	var z: float = clampf(game.cam_zoom, 0.45, 1.9)
 	var dist: float = BASE_DIST / z
 	var p: float = deg_to_rad(-PITCH_DEG)
-	cam.position = focus + Vector3(0.0, sin(p), cos(p)) * dist
+	var yaw: float = game.cam_yaw
+	cam.position = focus + Vector3(sin(yaw) * cos(p), sin(p), cos(yaw) * cos(p)) * dist
 	cam.look_at(focus, Vector3.UP)
 
 

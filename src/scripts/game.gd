@@ -62,6 +62,7 @@ var mouse_world: Vector2 = Vector2.ZERO
 var groups: Dictionary = {}
 var cam_target: Vector2 = Vector2.ZERO
 var cam_zoom: float = 1.0
+var cam_yaw: float = 0.0
 var _shake: float = 0.0
 var _acc: float = 0.0
 var _supply_acc: float = 0.0
@@ -1573,7 +1574,7 @@ func _unhandled_input(event: InputEvent) -> void:
 			drag_now = wp2
 			drag_now_px = mm.position
 		if mm.button_mask & MOUSE_BUTTON_MASK_MIDDLE:
-			cam_target -= mm.relative / cam_zoom
+			cam_target -= _pan_px(mm.relative) / cam_zoom
 			_clamp_cam()
 	elif event is InputEventScreenTouch:
 		var st: InputEventScreenTouch = event
@@ -1596,7 +1597,7 @@ func _unhandled_input(event: InputEvent) -> void:
 			var ctr: Vector2 = (pa + pb) * 0.5
 			var dst: float = pa.distance_to(pb)
 			if _touch_valid:
-				cam_target -= (ctr - _touch_center) / cam_zoom
+				cam_target -= _pan_px(ctr - _touch_center) / cam_zoom
 				if _touch_dist > 1.0 and dst > 1.0:
 					cam_zoom = clampf(cam_zoom * (dst / _touch_dist), 0.45, 1.9)
 				_clamp_cam()
@@ -1694,7 +1695,20 @@ func _clamp_cam() -> void:
 	cam_target.y = clampf(cam_target.y, 0.0, Data.MAP_PX)
 
 
+func _pan_px(d: Vector2) -> Vector2:
+	if view3d != null:
+		var c: float = cos(cam_yaw)
+		var s2: float = sin(cam_yaw)
+		return Vector2(d.x * c + d.y * s2, -d.x * s2 + d.y * c)
+	return d
+
+
 func _camera_update(delta: float) -> void:
+	if Input.is_key_pressed(KEY_Q):
+		cam_yaw += 1.5 * delta
+	if Input.is_key_pressed(KEY_E):
+		cam_yaw -= 1.5 * delta
+	cam_yaw = wrapf(cam_yaw, -PI, PI)
 	if state != "play":
 		camera.position = cam_target
 		camera.zoom = Vector2(cam_zoom, cam_zoom)
@@ -1721,7 +1735,7 @@ func _camera_update(delta: float) -> void:
 			elif mp.y > vs.y - 6.0:
 				v.y += 1.0
 	if v.length_squared() > 0.0 and not paused:
-		cam_target += v.normalized() * 900.0 * delta / cam_zoom
+		cam_target += _pan_px(v.normalized() * 900.0 * delta / cam_zoom)
 		_clamp_cam()
 
 

@@ -528,7 +528,7 @@ func _update_visual_facing() -> void:
 # ------------------------------------------------------------ movement
 
 func _set_path(dest: Vector2) -> void:
-	path = game.world.find_path(position, dest)
+	path = game.world.find_path(position, dest, role == "veh" or role == "arty")
 	path_i = 0
 	if path.size() > 0 and position.distance_to(path[0]) < 12.0:
 		path_i = 1
@@ -551,6 +551,12 @@ func _step_move(dt: float) -> bool:
 			path_i += 1
 			continue
 		var step: float = minf(remaining, d)
+		if role == "veh" or role == "arty":
+			var np2: Vector2 = position + dv / d * step
+			if game.world.ground_at(game.world.cell_of(np2).x, game.world.cell_of(np2).y) == Data.G_FOREST:
+				path = PackedVector2Array()
+				path_i = 0
+				break
 		position += dv / d * step
 		last_dir = dv
 		remaining -= step

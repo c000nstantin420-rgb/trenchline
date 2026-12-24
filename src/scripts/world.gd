@@ -21,6 +21,7 @@ var bridge_hp: Dictionary = {}
 var bridge_sites: Array = []
 var towns: Array = []
 var astar := AStarGrid2D.new()
+var astar_veh := AStarGrid2D.new()
 var base_layer := TileMapLayer.new()
 var over_layer := TileMapLayer.new()
 var _rng := RandomNumberGenerator.new()
@@ -75,12 +76,13 @@ func _setup_layers() -> void:
 
 
 func _setup_astar() -> void:
-	astar.region = Rect2i(0, 0, MAPW, MAPH)
-	astar.cell_size = Vector2i(1, 1)
-	astar.diagonal_mode = AStarGrid2D.DIAGONAL_MODE_ONLY_IF_NO_OBSTACLES
-	astar.default_compute_heuristic = AStarGrid2D.HEURISTIC_OCTILE
-	astar.default_estimate_heuristic = AStarGrid2D.HEURISTIC_OCTILE
-	astar.update()
+	for a in [astar, astar_veh]:
+		a.region = Rect2i(0, 0, MAPW, MAPH)
+		a.cell_size = Vector2i(1, 1)
+		a.diagonal_mode = AStarGrid2D.DIAGONAL_MODE_ONLY_IF_NO_OBSTACLES
+		a.default_compute_heuristic = AStarGrid2D.HEURISTIC_OCTILE
+		a.default_estimate_heuristic = AStarGrid2D.HEURISTIC_OCTILE
+		a.update()
 
 
 # ------------------------------------------------------------ queries
@@ -159,6 +161,8 @@ func speed_mul(cell: Vector2i) -> float:
 	if not in_bounds(cell.x, cell.y):
 		return 0.0
 	var i: int = cell.y * MAPW + cell.x
+	if strct[i] == Data.S_BRIDGE:
+		return 1.0
 	var g: int = ground[i]
 	var m: float = Data.G_MOVE[g]
 	if m <= 0.0:
@@ -247,6 +251,10 @@ func _sync_cell(cx: int, cy: int) -> void:
 	astar.set_point_solid(cell, is_solid)
 	if not is_solid:
 		astar.set_point_weight_scale(cell, astar_weight(cx, cy))
+	var veh_solid: bool = is_solid or ground[i] == Data.G_FOREST
+	astar_veh.set_point_solid(cell, veh_solid)
+	if not veh_solid:
+		astar_veh.set_point_weight_scale(cell, astar_weight(cx, cy))
 
 
 func _sync_all() -> void:
@@ -255,23 +263,46 @@ func _sync_all() -> void:
 			_sync_cell(cx, cy)
 
 
-func find_path(from: Vector2, to: Vector2) -> PackedVector2Array:
+func cell_blocks(cell: Vector2i, for_veh: bool) -> bool:
+	if is_solid_cell(cell):
+		return true
+	if for_veh and ground[cell.y * MAPW + cell.x] == Data.G_FOREST:
+		return true
+	return false
+
+
+func _free_near_c(cell: Vector2i, for_veh: bool) -> Vector2i:
+	if not cell_blocks(cell, for_veh):
+		return cell
+	for r in range(1, 40):
+		for dy in range(-r, r + 1):
+			for dx in range(-r, r + 1):
+				if absi(dx) != r and absi(dy) != r:
+					continue
+				var c := Vector2i(cell.x + dx, cell.y + dy)
+				if in_bounds(c.x, c.y) and not cell_blocks(c, for_veh):
+					return c
+	return Vector2i(-1, -1)
+
+
+func find_path(from: Vector2, to: Vector2, for_veh: bool = false) -> PackedVector2Array:
 	var a: Vector2i = cell_of(from)
 	var b: Vector2i = cell_of(to)
-	if is_solid_cell(a):
-		a = _free_near(a)
-	if is_solid_cell(b):
-		b = _free_near(b)
-	if is_solid_cell(a) or is_solid_cell(b):
+	if cell_blocks(a, for_veh):
+		a = _free_near_c(a, for_veh)
+	if cell_blocks(b, for_veh):
+		b = _free_near_c(b, for_veh)
+	if a.x < 0 or b.x < 0 or cell_blocks(a, for_veh) or cell_blocks(b, for_veh):
 		return PackedVector2Array()
-	var cells: PackedVector2Array = astar.get_point_path(a, b)
+	var grid: AStarGrid2D = astar_veh if for_veh else astar
+	var cells: PackedVector2Array = grid.get_point_path(a, b)
 	if cells.is_empty():
 		return PackedVector2Array()
 	var out := PackedVector2Array()
 	for i in cells.size():
 		var c: Vector2i = Vector2i(cells[i])
 		out.append(tile_center(c))
-	if out.size() > 0:
+	if out.size() > 0 and not for_veh:
 		out[out.size() - 1] = _free_point_near(to)
 	return out
 

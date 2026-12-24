@@ -90,9 +90,8 @@ void vertex() {
 void fragment() {
 	vec2 uv = wpos.xz / 192.0;
 	vec3 t = texture(ground, uv).rgb;
-	float n = h21(floor(wpos.xz * 16.0));
-	float n2 = h21(floor(wpos.xz * 3.0) + 7.0);
-	t *= (0.90 + 0.20 * n) * (0.90 + 0.20 * n2);
+	float n = h21(floor(wpos.xz * 10.0));
+	t *= 0.85 + 0.30 * n;
 	vec3 rk = vec3(0.30, 0.29, 0.27) * (0.75 + 0.45 * n);
 	t = mix(t, rk, clamp(rock, 0.0, 1.0));
 	vec3 f = texture(fog3d, uv).rgb;
@@ -378,6 +377,7 @@ func _build_chunk(cc: Vector2i) -> void:
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var so := SurfaceTool.new()
 	so.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var has_ovl: bool = false
 	for y in range(z0, z1):
 		for x in range(x0, x1):
 			var i: int = y * Data.MAPW + x
@@ -422,6 +422,7 @@ func _build_chunk(cc: Vector2i) -> void:
 			st.add_vertex(vd)
 			var on: String = _ovl_name(x, y)
 			if on != "":
+				has_ovl = true
 				var oidx: int = int(Art.OVL.get(on, 0))
 				var ou0: float = float(oidx % 8) / 8.0
 				var ov0: float = float(int(oidx / 8)) / 4.0
@@ -445,9 +446,11 @@ func _build_chunk(cc: Vector2i) -> void:
 				so.set_uv(Vector2(ou1, ov0))
 				so.add_vertex(od)
 	st.generate_normals()
-	so.generate_normals()
 	var mesh: ArrayMesh = st.commit()
-	var omesh: ArrayMesh = so.commit()
+	var omesh: ArrayMesh = null
+	if has_ovl:
+		so.generate_normals()
+		omesh = so.commit()
 	var pair: Array = chunks.get(cc, [])
 	if pair.is_empty():
 		var mi := MeshInstance3D.new()
@@ -488,13 +491,13 @@ func _pine_mesh() -> ArrayMesh:
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var trunk := Color(0.26, 0.18, 0.11)
-	for k in 5:
-		var a0: float = TAU * float(k) / 5.0
-		var a1: float = TAU * float(k + 1) / 5.0
-		var t0 := Vector3(cos(a0) * 0.075, -0.35, sin(a0) * 0.075)
-		var t1 := Vector3(cos(a1) * 0.075, -0.35, sin(a1) * 0.075)
-		var t2 := Vector3(cos(a0) * 0.05, 0.52, sin(a0) * 0.05)
-		var t3 := Vector3(cos(a1) * 0.05, 0.52, sin(a1) * 0.05)
+	for k in 4:
+		var a0: float = TAU * float(k) / 4.0
+		var a1: float = TAU * float(k + 1) / 4.0
+		var t0 := Vector3(cos(a0) * 0.07, -0.35, sin(a0) * 0.07)
+		var t1 := Vector3(cos(a1) * 0.07, -0.35, sin(a1) * 0.07)
+		var t2 := Vector3(cos(a0) * 0.045, 0.55, sin(a0) * 0.045)
+		var t3 := Vector3(cos(a1) * 0.045, 0.55, sin(a1) * 0.045)
 		st.set_color(trunk)
 		st.add_vertex(t0)
 		st.add_vertex(t3)
@@ -503,9 +506,8 @@ func _pine_mesh() -> ArrayMesh:
 		st.add_vertex(t0)
 		st.add_vertex(t2)
 		st.add_vertex(t3)
-	_add_cone(st, 0.40, 0.60, 0.88, Color(0.19, 0.33, 0.16))
-	_add_cone(st, 0.92, 0.44, 0.74, Color(0.22, 0.37, 0.18))
-	_add_cone(st, 1.34, 0.28, 0.62, Color(0.26, 0.42, 0.20))
+	_add_cone(st, 0.38, 0.62, 1.05, Color(0.19, 0.33, 0.16), 4)
+	_add_cone(st, 1.05, 0.40, 0.85, Color(0.24, 0.39, 0.19), 4)
 	st.generate_normals()
 	return st.commit()
 
@@ -534,7 +536,7 @@ func _build_trees() -> void:
 	_trees = MultiMeshInstance3D.new()
 	_trees.multimesh = mm
 	_trees.material_override = trees_mat
-	_trees.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+	_trees.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(_trees)
 
 
@@ -592,7 +594,7 @@ func _process(_delta: float) -> void:
 func apply_gfx(q: int) -> void:
 	sun.shadow_enabled = SHADOWS and q > 0
 	if _trees != null:
-		_trees.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if q > 0 else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		_trees.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 
 
 func _update_camera() -> void:

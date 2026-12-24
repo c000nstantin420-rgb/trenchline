@@ -225,7 +225,7 @@ class GoalsPanel extends Control:
 			["Dig 5 trench tiles  (T + drag line)", int(gv.get("trench", 0)) >= 5],
 			["Start a supply route (truck + own depot)", int(gv.get("route", 0)) >= 1],
 			["Garrison a house  (infantry + building)", int(gv.get("garrison", 0)) >= 1],
-			["Take a victory-point site  (%d/20 held)" % int(g.objective_total()), int(gv.get("zone", 0)) >= 1],
+			["Take a victory-point site  (%d/%d held)" % [int(g.objective_held(0)), int(g.objective_total())], int(gv.get("zone", 0)) >= 1],
 			["Destroy an enemy unit  (kills: %d)" % int(g.stats["kills"][0]), int(g.stats["kills"][0]) >= 1],
 		]
 		var done_n: int = 0

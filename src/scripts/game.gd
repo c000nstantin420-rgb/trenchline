@@ -73,6 +73,8 @@ var _lost_t: float = -99.0
 var _auto_gfx: bool = false
 var _fps_acc: float = 0.0
 var _fps_n: int = 0
+var _fps_grace: float = 0.0
+var _fps_bad: int = 0
 var _last_click_ms: int = 0
 var _last_click_kind: String = ""
 var gfx_quality: int = 1
@@ -470,6 +472,10 @@ func _vp_step(dt: float) -> void:
 
 func objective_total() -> int:
 	return int(float(objective_control()["total"]))
+
+
+func objective_held(t: int) -> int:
+	return int(float(objective_control()[t]))
 
 
 func objective_control() -> Dictionary:
@@ -1871,18 +1877,24 @@ func _pan_px(d: Vector2) -> Vector2:
 
 func _camera_update(delta: float) -> void:
 	if state == "play" and DisplayServer.get_name() != "headless" and not _auto_gfx:
-		_fps_acc += delta
-		_fps_n += 1
-		if _fps_acc >= 4.0:
-			var avg: float = float(_fps_n) / _fps_acc
-			_fps_acc = 0.0
-			_fps_n = 0
-			if gfx_quality > 0 and avg < 23.0:
-				_auto_gfx = true
-				gfx_quality = 0
-				if view3d != null:
-					view3d.apply_gfx(0)
-				notify("Low FPS — shadows auto-disabled (J or GFX re-enables)", Color(0.8, 0.9, 1.0))
+		_fps_grace += delta
+		if _fps_grace > 6.0:
+			_fps_acc += delta
+			_fps_n += 1
+			if _fps_acc >= 4.0:
+				var avg: float = float(_fps_n) / _fps_acc
+				_fps_acc = 0.0
+				_fps_n = 0
+				if gfx_quality > 0 and avg < 23.0:
+					_fps_bad += 1
+					if _fps_bad >= 2:
+						_auto_gfx = true
+						gfx_quality = 0
+						if view3d != null:
+							view3d.apply_gfx(0)
+						notify("Low FPS — shadows auto-disabled (J or GFX re-enables)", Color(0.8, 0.9, 1.0))
+				else:
+					_fps_bad = 0
 	if Input.is_key_pressed(KEY_Q):
 		cam_yaw += 1.5 * delta
 	if Input.is_key_pressed(KEY_E):

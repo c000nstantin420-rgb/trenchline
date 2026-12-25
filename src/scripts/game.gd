@@ -67,6 +67,8 @@ var cam_pitch: float = 50.0
 var ai_level: int = int(Data.AI_LEVEL)
 var queue_orders: bool = false
 var goal_v: Dictionary = {}
+var tut_flags: Dictionary = {}
+var end_reason: String = ""
 var pings: Array = []
 var _alert_t: float = -99.0
 var _lost_t: float = -99.0
@@ -100,6 +102,8 @@ var _touches: Dictionary = {}
 var _touch_center: Vector2 = Vector2.ZERO
 var _touch_dist: float = 0.0
 var _touch_valid: bool = false
+var _touch_angle: float = 0.0
+var ai_enabled: bool = true
 var _menu_help: bool = false
 var _web_t: float = 0.0
 var view3d = null
@@ -117,7 +121,7 @@ func _web_status(delta: float) -> void:
 		"v": "0.1.0", "state": state, "t": snappedf(time_s, 0.1), "units": units.size(),
 		"fps": int(Engine.get_frames_per_second()), "winner": winner,
 		"vp0": snappedf(float(vp[0]), 0.1), "vp1": snappedf(float(vp[1]), 0.1),
-		"kills0": int(stats.get("kills", [0, 0])[0]), "pools": [int(pools[0]["fuel"]), int(pools[0]["ammo"])],
+		"kills0": int(stats.get("kills", [0, 0])[0]), "yaw": cam_yaw, "zoom": cam_zoom, "mode": mode, "sel": sel.size(), "end_reason": end_reason, "vp": [float(vp[0]), float(vp[1])], "zones": _zones_summary(), "tut": tutorial_index(), "prog0": [float(world.zones[0]["prog"]), int(world.zones[0]["prog_team"])] if world.zones.size() > 0 else [], "pools": [int(pools[0]["fuel"]), int(pools[0]["ammo"])],
 		"soldiers": soldiers.size(), "view3d": view3d != null, "gfx": gfx_quality, "ai": ai_level,
 		"proc_ms": snappedf(Performance.get_monitor(Performance.TIME_PROCESS) * 1000.0, 0.01),
 		"draws": int(Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME)),
@@ -212,6 +216,8 @@ func start_game() -> void:
 	paused = false
 	time_s = 0.0
 	winner = -1
+	end_reason = ""
+	tut_flags.clear()
 	mission = str(Data.MODE)
 	vp_win_value = 100.0
 	smokes.clear()
@@ -321,8 +327,10 @@ func _load_settings() -> void:
 		return
 	var cf := ConfigFile.new()
 	if cf.load("user://settings.cfg") != OK:
+		# first launch: start on Easy so new players are not rushed
+		Data.AI_LEVEL = 0
 		return
-	Data.AI_LEVEL = clampi(int(cf.get_value("game", "ai", Data.AI_LEVEL)), 0, 2)
+	Data.AI_LEVEL = clampi(int(cf.get_value("game", "ai", 0)), 0, 2)
 	var mid: String = str(cf.get_value("game", "map", Data.MAP_ID))
 	if mid in Data.MAPS:
 		Data.MAP_ID = mid
@@ -376,6 +384,21 @@ func _spawn_vanguard(op_hq, nato_hq) -> void:
 	if op_hq == null or nato_hq == null:
 		return
 	var lvl: int = clampi(ai_level, 0, 2)
+	# Easy: the vanguard only secures the nearest zone — no early rush on the player base
+	if lvl == 0:
+		var zt: Vector2 = nato_hq.position
+		var bd: float = 1e12
+		for z in world.zones:
+			var dz: float = Vector2(z["center"]).distance_to(op_hq.position)
+			if dz < bd:
+				bd = dz
+				zt = Vector2(z["center"])
+		var vpos: Vector2 = world.nearest_free_point(op_hq.position.lerp(zt, 0.5))
+		var v0 = spawn_unit("rifle", Data.OPFOR, vpos)
+		if v0 != null:
+			v0.set_meta("vanguard", true)
+			v0.order_move(zt + Vector2(_rng.randf_range(-40, 40), _rng.randf_range(-40, 40)), true)
+		return
 	var n: int = [1, 1, 3][lvl]
 	var base: Vector2 = op_hq.position.lerp(nato_hq.position, [0.45, 0.58, 0.62][lvl])
 	var dir: Vector2 = (nato_hq.position - op_hq.position).normalized()
@@ -396,6 +419,8 @@ func _spawn_vanguard(op_hq, nato_hq) -> void:
 
 
 func spawn_unit(kind: String, team: int, pos: Vector2):
+	if kind == "tank" and team == 0:
+		tf("tank")
 	var u = UnitScript.new()
 	add_child(u)
 	u.setup(self, kind, team, pos)
@@ -471,18 +496,25 @@ func sim_step(dt: float) -> void:
 		_supply_acc = 0.0
 		_supply_tick(sdt)
 		_capture_tick(sdt)
+		zone_tick(sdt)
 	fog.tick(self, dt)
 	_link_acc += dt
 	if _link_acc >= 1.0:
 		_link_acc = 0.0
 		recompute_links()
 	_prod_tick(dt)
-	ai.update(dt)
+	if ai_enabled:
+		ai.update(dt)
 	_vp_acc += dt
 	if _vp_acc >= 1.0:
 		var vdt: float = _vp_acc
 		_vp_acc = 0.0
 		_vp_step(vdt)
+	if not sel.is_empty():
+		for su in sel:
+			if is_instance_valid(su) and su.alive and su.team == 0:
+				tf("sel")
+				break
 	# prune dead selection
 	_clean_sel()
 
@@ -698,7 +730,7 @@ func _vp_step(dt: float) -> void:
 		return
 	if mission == "mission_stand":
 		if time_s >= 300.0 and winner < 0:
-			end_game(0)
+			end_game(0, "Held out for 5:00")
 		return
 	if mission == "mission_town" and winner < 0:
 		var hn: int = 0
@@ -709,23 +741,18 @@ func _vp_step(dt: float) -> void:
 				if b.team == 0:
 					h0 += 1
 		if hn > 0 and h0 >= hn:
-			end_game(0)
+			end_game(0, "ALDENHOF secured")
 			return
-	var oc: Dictionary = objective_control()
-	var total: float = float(oc["total"])
-	if total <= 0.0:
-		return
-	# VP: you need a clear majority of all objectives (>50 %); 2 VP/s above 75 %
-	for t in 2:
-		if float(oc[t]) > total * 0.5:
-			var rate: float = 2.0 if float(oc[t]) > total * 0.75 else 1.0
-			vp[t] = minf(vp_win_value, float(vp[t]) + rate * dt)
-	if float(oc[0]) > 0.0:
-		goal("zone")
+	# VP: every zone you hold pays out (key zones pay more); +5 VP on capture in _zone_capture
+	for z in world.zones:
+		var ow: int = int(z["owner"])
+		if ow >= 0:
+			var rate: float = Data.ZONE_KEY_VP_RATE if bool(z["key"]) else Data.ZONE_VP_RATE
+			vp[ow] = minf(vp_win_value, float(vp[ow]) + rate * dt)
 	if float(vp[0]) >= vp_win_value and winner < 0:
-		end_game(0)
+		end_game(0, "Reached %d victory points by holding zones" % int(vp_win_value))
 	elif float(vp[1]) >= vp_win_value and winner < 0:
-		end_game(1)
+		end_game(1, "OPFOR reached %d victory points by holding zones" % int(vp_win_value))
 
 
 func objective_total() -> int:
@@ -737,38 +764,108 @@ func objective_held(t: int) -> int:
 
 
 func objective_control() -> Dictionary:
-	var total: float = 0.0
+	var total: float = float(world.zones.size())
 	var c0: float = 0.0
 	var c1: float = 0.0
-	for b in world.buildings:
-		if not b.alive:
-			continue
-		if b.kind == "oil" or b.kind == "factory" or b.kind == "station":
-			total += 1.0
-			if b.team == 0:
-				c0 += 1.0
-			elif b.team == 1:
-				c1 += 1.0
-	for t in world.towns:
-		total += 2.0
-		var h0: int = 0
-		var h1: int = 0
-		var n: int = 0
-		for h in t["houses"]:
-			if not is_instance_valid(h) or not h.alive:
-				continue
-			n += 1
-			if h.team == 0:
-				h0 += 1
-			elif h.team == 1:
-				h1 += 1
-		if n > 0:
-			if h0 * 2 > n and h0 > h1:
-				c0 += 2.0
-			elif h1 * 2 > n and h1 > h0:
-				c1 += 2.0
+	for z in world.zones:
+		if int(z["owner"]) == 0:
+			c0 += 1.0
+		elif int(z["owner"]) == 1:
+			c1 += 1.0
 	return {"total": total, 0: c0, 1: c1}
 
+
+func zone_tick(dt: float) -> void:
+	if state != "play":
+		return
+	for z in world.zones:
+		var ctr: Vector2 = z["center"]
+		var rad: float = float(z["radius"])
+		var pres := [false, false]
+		var block := [false, false]
+		for u in units:
+			if not u.alive:
+				continue
+			var is_in: bool = u.position.distance_to(ctr) <= rad
+			if u.garrison != null and is_instance_valid(u.garrison) and u.garrison.position.distance_to(ctr) <= rad:
+				is_in = true
+			if not is_in:
+				continue
+			block[u.team] = true
+			if u.role == "inf":
+				pres[u.team] = true
+		var owner_t: int = int(z["owner"])
+		var adv: int = -1
+		if owner_t >= 0:
+			if block[owner_t]:
+				adv = -1
+			elif pres[1 - owner_t]:
+				adv = 1 - owner_t
+		else:
+			if pres[0] and not block[1]:
+				adv = 0
+			elif pres[1] and not block[0]:
+				adv = 1
+		if adv >= 0:
+			if int(z["prog_team"]) != adv:
+				z["prog_team"] = adv
+				z["prog"] = 0.0
+			z["prog"] = float(z["prog"]) + dt
+			if float(z["prog"]) >= Data.ZONE_CAPTURE_TIME:
+				_zone_capture(z, adv)
+		else:
+			if float(z["prog"]) > 0.0:
+				z["prog"] = maxf(0.0, float(z["prog"]) - dt * 2.0)
+			if float(z["prog"]) <= 0.0:
+				z["prog_team"] = -1
+
+
+func _zone_capture(z: Dictionary, team: int) -> void:
+	z["owner"] = team
+	z["prog"] = 0.0
+	z["prog_team"] = -1
+	vp[team] = minf(vp_win_value, float(vp[team]) + Data.ZONE_CAPTURE_BONUS)
+	if team == 0:
+		tf("zone")
+		notify("ZONE CAPTURED: %s  (+%d VP)" % [str(z["name"]), int(Data.ZONE_CAPTURE_BONUS)], Color(0.55, 0.95, 0.7))
+		audio.play("capture", Vector2.ZERO, -3.0)
+		add_ping(z["center"], Color(0.5, 0.95, 0.7))
+	else:
+		notify("OPFOR captured %s — take it back!" % str(z["name"]), Color(1.0, 0.55, 0.45))
+		audio.play("alarm", Vector2.ZERO, -4.0)
+		add_ping(z["center"], Color(1.0, 0.45, 0.35))
+
+
+func tf(id: String, v: int = 1) -> void:
+	if int(tut_flags.get(id, 0)) < v:
+		tut_flags[id] = v
+
+
+func tutorial_steps() -> Array:
+	var ks: int = int(stats["kills"][0])
+	return [
+		{"id": "sel", "title": "Select your army", "hint": "Drag a box around your units, or tap one", "done": int(tut_flags.get("sel", 0)) >= 1},
+		{"id": "move", "title": "Move a squad", "hint": "Select units, then right-click / tap the ground", "done": int(tut_flags.get("move", 0)) >= 1},
+		{"id": "zone", "title": "Capture a zone", "hint": "Keep infantry inside a glowing zone ring for 4 s", "done": int(tut_flags.get("zone", 0)) >= 1},
+		{"id": "tank", "title": "Build a tank", "hint": "Select your HQ, then BUILD (B) → Tank", "done": int(tut_flags.get("tank", 0)) >= 1},
+		{"id": "fire", "title": "Call an artillery strike", "hint": "Select a howitzer → Attack (A) → tap the target", "done": int(tut_flags.get("fire", 0)) >= 1},
+		{"id": "kill", "title": "Destroy an enemy unit", "hint": "Attack-move (A) into contact — enemy kills: %d" % ks, "done": ks >= 1},
+	]
+
+
+func tutorial_index() -> int:
+	var st: Array = tutorial_steps()
+	for i in st.size():
+		if not bool(st[i]["done"]):
+			return i
+	return -1
+
+
+func _zones_summary() -> Array:
+	var out: Array = []
+	for z in world.zones:
+		out.append({"name": str(z["name"]), "owner": int(z["owner"]), "key": bool(z["key"]), "prog": float(z["prog"]), "prog_team": int(z["prog_team"])})
+	return out
 
 func town_controller(ti: int) -> int:
 	if ti < 0 or ti >= world.towns.size():
@@ -1460,6 +1557,8 @@ func on_unit_died(u) -> void:
 			sd.alive = false
 			soldiers.erase(sd)
 	stats["kills"][1 - u.team] += 1
+	if u.team == 1:
+		tf("kill")
 	stats["lost"][u.team] += 1
 	var big: bool = u.role == "veh"
 	var uvis: bool = u.team == 0 or _fx_vis(u.position)
@@ -1532,7 +1631,7 @@ func on_building_destroyed(b) -> void:
 	if sel_bld == b:
 		sel_bld = null
 	if was_hq and winner < 0 and team_was >= 0:
-		end_game(1 - team_was)
+		end_game(1 - team_was, "Enemy HQ destroyed" if team_was == 0 else "Our HQ was destroyed")
 
 
 func _capture_tick(dt: float) -> void:
@@ -1610,14 +1709,15 @@ func _flip_building(b, team: int) -> void:
 			notify("Enemy captured " + str(b.display_name()) + "!", Color(1.0, 0.55, 0.45))
 			audio.play("alarm", Vector2.ZERO, -6.0)
 	if b.kind == "hq" and winner < 0:
-		end_game(team)
+		end_game(team, "HQ captured by " + ("NATO" if team == 0 else "OPFOR"))
 	recompute_links()
 
 
-func end_game(team: int) -> void:
+func end_game(team: int, reason: String = "") -> void:
 	if state == "end":
 		return
 	winner = team
+	end_reason = reason
 	state = "end"
 	audio.play("alarm" if team != 0 else "capture", Vector2.ZERO, 0.0)
 
@@ -1832,18 +1932,37 @@ func _order_at(pos: Vector2, attack_move: bool) -> void:
 			return
 	# ground order: move for everyone. Artillery fires only in Attack mode (A + click / Attack button),
 	# FPV drones dive only in Attack mode too — plain right-click/tap always repositions.
+	var movers: Array = []
 	for u in sel:
 		if attack_move and u.has_arty_weapon():
 			var w0: Dictionary = u._arty_weapon()
 			var mind: float = float(w0.get("min_range", 0.0))
 			if u.position.distance_to(pos) >= mind:
 				u.order_attack_ground(pos)
+				if u.team == 0:
+					tf("fire")
 				continue
 			u.order_move(pos, false)
 		elif attack_move and u.kind == "fpv":
 			u.order_kamikaze(pos)
 		else:
-			u.order_move(pos, attack_move)
+			movers.append(u)
+	# group formation: spread movers into a grid around the click point
+	var mn: int = movers.size()
+	var mcols: int = int(ceil(sqrt(float(mn))))
+	for mi in mn:
+		var mu = movers[mi]
+		var op: Vector2 = pos
+		if mn > 1:
+			var mrow: int = int(mi / mcols)
+			var mcol: int = mi % mcols
+			var sp: float = 78.0 if (mu.role == "veh" or mu.role == "arty") else 50.0
+			var rows_n: float = float(mn) / float(mcols)
+			op = pos + Vector2((mcol - (mcols - 1) * 0.5) * sp, (mrow - (rows_n - 1.0) * 0.5) * sp)
+			op = world.nearest_free_point(op)
+		mu.order_move(op, attack_move)
+		if mu.team == 0:
+			tf("move")
 	fx.ring(pos, 14.0, Color(0.5, 0.95, 0.7) if not attack_move else Color(1.0, 0.5, 0.35), 0.45)
 	audio.play("order", Vector2.ZERO, -8.0)
 
@@ -2078,7 +2197,9 @@ func _unhandled_input(event: InputEvent) -> void:
 				cam_target -= _pan_px(ctr - _touch_center) / cam_zoom
 				if _touch_dist > 1.0 and dst > 1.0:
 					cam_zoom = clampf(cam_zoom * (dst / _touch_dist), 0.45, 1.9)
-				_clamp_cam()
+				var tang: float = (pb - pa).angle()
+				cam_yaw = wrapf(cam_yaw - wrapf(tang - _touch_angle, -PI, PI), -PI, PI)
+			_touch_angle = (pb - pa).angle()
 			_touch_center = ctr
 			_touch_dist = dst
 			_touch_valid = true
@@ -2178,6 +2299,14 @@ func _zoom_at(f: float, wp: Vector2) -> void:
 		var after2: Vector2 = cam_target + (before - cam_target) / f
 		cam_target += before - after2
 	_clamp_cam()
+
+
+func rotate_camera(deg: float) -> void:
+	cam_yaw = wrapf(cam_yaw + deg_to_rad(deg), -PI, PI)
+
+
+func zoom_camera(f: float) -> void:
+	cam_zoom = clampf(cam_zoom * f, 0.45, 1.9)
 
 
 func _clamp_cam() -> void:
@@ -2390,7 +2519,14 @@ func _update_overlays() -> void:
 			"ok": work_cell_ok(mode, hov),
 		}
 	elif mode in ["attack_move", "move"]:
-		fx.hover = {"pos": mouse_world, "r": 16.0, "col": Color(1.0, 0.55, 0.35, 0.9) if mode == "attack_move" else Color(0.5, 0.95, 0.7, 0.9)}
+		var hov_r: float = 16.0
+		if mode == "attack_move":
+			for su2 in sel:
+				if su2.has_arty_weapon():
+					var aw: Dictionary = su2._arty_weapon()
+					hov_r = float(aw.get("range", 900.0))
+					break
+		fx.hover = {"pos": mouse_world, "r": hov_r, "col": Color(1.0, 0.55, 0.35, 0.9) if mode == "attack_move" else Color(0.5, 0.95, 0.7, 0.9)}
 	else:
 		fx.hover = {}
 
@@ -2412,6 +2548,20 @@ func _opt_positions() -> Dictionary:
 	if ba != null and is_instance_valid(ba) and ba.is_visible_in_tree():
 		var c3: Vector2 = ba.get_global_rect().get_center()
 		out["ai"] = [snappedf(c3.x, 0.1), snappedf(c3.y, 0.1)]
+	var camd = hud.get("cam_btns")
+	if camd != null:
+		for ck in camd.keys():
+			var cb = camd[ck]
+			if is_instance_valid(cb) and cb.is_visible_in_tree():
+				var c4: Vector2 = cb.get_global_rect().get_center()
+				out["cam_" + str(ck)] = [snappedf(c4.x, 0.1), snappedf(c4.y, 0.1)]
+	var ord = hud.get("order_btns")
+	if ord != null:
+		for ok_ in ord.keys():
+			var ob = ord[ok_]
+			if is_instance_valid(ob) and ob.is_visible_in_tree():
+				var c5: Vector2 = ob.get_global_rect().get_center()
+				out["ord_" + str(ok_)] = [snappedf(c5.x, 0.1), snappedf(c5.y, 0.1)]
 	return out
 
 

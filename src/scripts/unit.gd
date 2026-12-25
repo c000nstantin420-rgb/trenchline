@@ -58,6 +58,8 @@ var _fuel_warned: bool = false
 var _bat_warned: bool = false
 var mobility: String = "track"
 var _repath: float = 0.0
+var _stuck_t: float = 0.0
+var _stuck_fails: int = 0
 var _truck_dest: Vector2 = Vector2(-1, -1)
 var _moved: bool = false
 var _work_paid: bool = false
@@ -657,6 +659,25 @@ func _step_move(dt: float) -> bool:
 		moved += step
 		if d - step < 6.0:
 			path_i += 1
+	# blocked / stuck detection: wiggle once, then cancel the order
+	if moved > 4.0 * dt:
+		_stuck_t = 0.0
+		_stuck_fails = 0
+	elif moved <= 0.001:
+		_stuck_t += dt
+		if _stuck_t > 2.4 and game != null:
+			_stuck_t = 0.0
+			if _stuck_fails < 2:
+				_stuck_fails += 1
+				var ba: float = position.x * 0.013 + position.y * 0.007 + game.time_s * 1.7
+				_set_path(game.world.nearest_free_point(position + Vector2.from_angle(ba) * 52.0))
+			else:
+				_stuck_fails = 0
+				order = {"type": "idle"}
+				path = PackedVector2Array()
+				path_i = 0
+				if team == 0:
+					game.notify("Path blocked — order cancelled", Color(1.0, 0.8, 0.5))
 	if moved > 0.01:
 		_moved = true
 		if role != "air":
@@ -709,10 +730,19 @@ func _tick_attack(dt: float) -> void:
 
 
 func _reach_against(t) -> float:
+	# engagement distance vs this target: respect the AP-vs-infantry close-range caps in _w_should_use
 	var best: float = 0.0
+	var is_unit: bool = "role" in t
 	for w in weapons:
-		if _w_can_hit(w, t):
-			best = maxf(best, wpn_range(w))
+		if not _w_can_hit(w, t):
+			continue
+		var r: float = wpn_range(w)
+		if is_unit and str(t.role) == "inf" and float(w.get("ap", 0.0)) >= 50.0:
+			if kind == "tank":
+				r = minf(r, 152.0)
+			else:
+				r = minf(r, 222.0)
+		best = maxf(best, r)
 	if best <= 0.0:
 		best = max_weapon_range()
 	return best
@@ -1431,3 +1461,22 @@ func die(g) -> void:
 
 func resupply_amounts(need_f: float, need_a: float) -> Vector2:
 	return Vector2(clampf(need_f, 0.0, max_fuel - fuel), clampf(need_a, 0.0, max_ammo - ammo))
+
+func status_text() -> String:
+	if not alive:
+		return ""
+	if suppress > 2.2:
+		return "PINNED"
+	if suppress > 1.2:
+		return "SUPPRESSED"
+	if _stuck_t > 0.9:
+		return "BLOCKED"
+	if max_fuel > 0.0 and fuel <= 0.5:
+		return "NO FUEL"
+	if max_ammo > 0.0 and ammo < 0.5:
+		return "NO AMMO"
+	if garrison != null:
+		return "GARRISON"
+	if role == "inf" and str(order.get("type", "idle")) in ["idle", "hold"] and game != null and float(game.world.cover_at(game.world.cell_of(position), true)) > 0.2:
+		return "IN COVER"
+	return ""

@@ -37,6 +37,7 @@ var soldier_nodes: Dictionary = {}
 var _mats: Dictionary = {}
 var _trees: MultiMeshInstance3D = null
 var _rally: Dictionary = {}
+var _zone_nodes: Dictionary = {}
 
 
 func _ready() -> void:
@@ -95,7 +96,7 @@ void vertex() {
 	rock = COLOR.a;
 }
 void fragment() {
-	vec2 uv = wpos.xz / 192.0;
+	vec2 uv = wpos.xz / 256.0;
 	vec3 t = texture(ground, uv).rgb;
 	float n = h21(floor(wpos.xz * 10.0));
 	t *= 0.85 + 0.30 * n;
@@ -117,7 +118,7 @@ void fragment() {
 		t = mix(t, vec3(0.47, 0.49, 0.44), clamp(nw, 0.0, 1.0) * 0.30);
 	}
 	vec3 f = texture(fog3d, uv).rgb;
-	float lit = smoothstep(0.42, 0.95, textureLod(fog3d, wpos.xz / 192.0, 1.7).r);
+	float lit = smoothstep(0.42, 0.95, textureLod(fog3d, wpos.xz / 256.0, 1.7).r);
 	float seen = smoothstep(0.0, 0.35, f.g);
 	float shade = mix(0.46, mix(0.80, 1.0, seen), lit);
 	ALBEDO = t * COLOR.rgb * shade;
@@ -134,8 +135,8 @@ uniform sampler2D fog3d : filter_linear_mipmap, repeat_disable;
 varying vec3 wpos;
 void vertex() { wpos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz; }
 void fragment() {
-	vec3 f = texture(fog3d, wpos.xz / 192.0).rgb;
-	float lit = smoothstep(0.42, 0.95, textureLod(fog3d, wpos.xz / 192.0, 1.7).r);
+	vec3 f = texture(fog3d, wpos.xz / 256.0).rgb;
+	float lit = smoothstep(0.42, 0.95, textureLod(fog3d, wpos.xz / 256.0, 1.7).r);
 	float seen = smoothstep(0.0, 0.35, f.g);
 	float shade = mix(0.42, mix(0.72, 1.0, seen), lit);
 	ALBEDO = COLOR.rgb * shade;
@@ -155,8 +156,8 @@ void vertex() { wpos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz; }
 void fragment() {
 	vec4 t = texture(atlas, UV);
 	if (t.a < 0.06) { discard; }
-	vec3 f = texture(fog3d, wpos.xz / 192.0).rgb;
-	float lit = smoothstep(0.42, 0.95, textureLod(fog3d, wpos.xz / 192.0, 1.7).r);
+	vec3 f = texture(fog3d, wpos.xz / 256.0).rgb;
+	float lit = smoothstep(0.42, 0.95, textureLod(fog3d, wpos.xz / 256.0, 1.7).r);
 	float seen = smoothstep(0.0, 0.35, f.g);
 	float shade = mix(0.46, mix(0.80, 1.0, seen), lit);
 	ALBEDO = t.rgb * shade;
@@ -398,9 +399,21 @@ func _ovl_name(x: int, y: int) -> String:
 	if s == Data.S_TRENCH:
 		return w._trench_kind(x, y)
 	if s == Data.S_RAIL:
-		var rl: bool = w.strct_at(x - 1, y) == Data.S_RAIL or w.strct_at(x + 1, y) == Data.S_RAIL
-		var ru: bool = w.strct_at(x, y - 1) == Data.S_RAIL or w.strct_at(x, y + 1) == Data.S_RAIL
-		if rl and ru:
+		var rl2: bool = w.strct_at(x - 1, y) == Data.S_RAIL
+		var rr2: bool = w.strct_at(x + 1, y) == Data.S_RAIL
+		var ru2: bool = w.strct_at(x, y - 1) == Data.S_RAIL
+		var rd2: bool = w.strct_at(x, y + 1) == Data.S_RAIL
+		if (rl2 or rr2) and (ru2 or rd2):
+			if (rl2 and rr2) and (ru2 and rd2):
+				return "rail_x"
+			if rl2 and ru2:
+				return "rail_lu"
+			if rr2 and ru2:
+				return "rail_ru"
+			if rl2 and rd2:
+				return "rail_ld"
+			if rr2 and rd2:
+				return "rail_rd"
 			return "rail_x"
 		return w._rail_kind(x, y)
 	if s == Data.S_BRIDGE:
@@ -729,6 +742,7 @@ func _process(delta: float) -> void:
 		_sync_buildings()
 		_sync_units()
 		_sync_soldiers()
+		_sync_zones()
 	_smoke_acc += delta
 	if _smoke_acc >= 0.4:
 		_smoke_acc = 0.0
@@ -1227,3 +1241,44 @@ func _sync_soldiers() -> void:
 				mm2.set_instance_transform(i, zero2)
 		_soldier_prev[key] = n
 
+
+
+func _sync_zones() -> void:
+	if game == null or game.world == null:
+		return
+	var w = game.world
+	for zi in w.zones.size():
+		var z: Dictionary = w.zones[zi]
+		var key: int = int(z["id"])
+		var node: MeshInstance3D = _zone_nodes.get(key)
+		if node == null:
+			node = MeshInstance3D.new()
+			var pole := CylinderMesh.new()
+			pole.top_radius = 0.12
+			pole.bottom_radius = 0.18
+			pole.height = 8.0
+			node.mesh = pole
+			var mat := StandardMaterial3D.new()
+			mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+			mat.albedo_color = Color(0.86, 0.86, 0.8)
+			node.material_override = mat
+			add_child(node)
+			var flag := MeshInstance3D.new()
+			var qm := QuadMesh.new()
+			qm.size = Vector2(2.8, 1.7)
+			flag.mesh = qm
+			var fmat := StandardMaterial3D.new()
+			fmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+			fmat.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
+			fmat.albedo_color = Color(0.7, 0.72, 0.75)
+			flag.material_override = fmat
+			flag.position = Vector3(0.0, 3.6, 0.0)
+			node.add_child(flag)
+			_zone_nodes[key] = node
+		var ctr: Vector2 = z["center"]
+		node.position = Vector3(ctr.x / TS, ground_y(ctr) - 0.05, ctr.y / TS)
+		var own: int = int(z["owner"])
+		var col: Color = Color(0.7, 0.72, 0.75) if own < 0 else (Color(0.25, 0.85, 0.45) if own == 0 else Color(0.95, 0.32, 0.26))
+		var fnode: MeshInstance3D = node.get_child(0)
+		(fnode.material_override as StandardMaterial3D).albedo_color = col
+		node.visible = game.state != "menu"

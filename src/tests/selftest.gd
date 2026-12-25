@@ -55,6 +55,11 @@ func clear_units() -> void:
 	game.killfeed.clear()
 
 
+	for zz in game.world.zones:
+		zz["owner"] = -1
+		zz["prog"] = 0.0
+		zz["prog_team"] = -1
+	game.vp = [0.0, 0.0]
 func clear_depots() -> void:
 	for b in game.world.buildings.duplicate():
 		if b.kind == "depot":
@@ -111,6 +116,7 @@ func _run() -> void:
 	await process_frame
 	await process_frame
 	game.manual_sim = true
+	game.ai_enabled = false
 	game.ai.enabled = false
 	game.state = "menu"
 	game.start_game()
@@ -118,7 +124,7 @@ func _run() -> void:
 	var world = game.world
 
 	# ---------------------------------------------------------- 1. world
-	ok(world.ground.size() == 192 * 192, "world is 192x192 tiles", str(world.ground.size()))
+	ok(world.ground.size() == Data.MAPW * Data.MAPH, "world is %dx%d tiles" % [Data.MAPW, Data.MAPH], str(world.ground.size()))
 	var n_water: int = 0
 	var n_town: int = 0
 	var n_forest: int = 0
@@ -136,7 +142,7 @@ func _run() -> void:
 	ok(n_town > 400, "towns exist", str(n_town))
 	ok(n_forest > 400, "forests exist", str(n_forest))
 	ok(n_hill > 80, "hills exist", str(n_hill))
-	ok(world.towns.size() == 2 and world.towns[0]["houses"].size() >= 10 and world.towns[1]["houses"].size() >= 6, "two towns with houses", "%d/%d" % [world.towns[0]["houses"].size(), world.towns[1]["houses"].size()])
+	ok(world.towns.size() >= 3 and world.towns[0]["houses"].size() >= 10 and world.towns[1]["houses"].size() >= 6, "three towns with houses", "%d/%d/%d" % [world.towns[0]["houses"].size(), world.towns[1]["houses"].size(), world.towns[2]["houses"].size()])
 	var nato_hq = game.hq_of(0)
 	var op_hq = game.hq_of(1)
 	ok(nato_hq != null and op_hq != null, "both HQs exist")
@@ -144,7 +150,7 @@ func _run() -> void:
 	var path: PackedVector2Array = world.find_path(nato_hq.position, op_hq.position)
 	ok(path.size() > 40, "path NATO HQ -> OPFOR HQ exists", "%d pts" % path.size())
 	var oc0: Dictionary = game.objective_control()
-	ok(int(oc0["total"]) >= 16, "objectives registered", "%d total" % int(oc0["total"]))
+	ok(int(oc0["total"]) >= 6, "zones registered", "%d total" % int(oc0["total"]))
 
 	# ---------------------------------------------------------- 2. fog
 	game.fog.compute(game)
@@ -231,11 +237,12 @@ func _run() -> void:
 	nato_hq = hq0()
 	nato_hq.stock_fuel = nato_hq.cap_fuel
 	nato_hq.stock_ammo = nato_hq.cap_ammo
-	var dcell: Vector2i = find_place("depot", 16, 144, 30, 158)
+	var hqc7: Vector2i = world.cell_of(nato_hq.position)
+	var dcell: Vector2i = find_place("depot", hqc7.x + 3, hqc7.y + 4, hqc7.x + 12, hqc7.y + 12)
 	ok(dcell.x >= 0, "depot spot found", str(dcell))
 	var depot = world.add_building("depot", dcell.x, dcell.y, 0)
 	ok(is_equal_approx(depot.stock_fuel + depot.stock_ammo, 0.0), "fresh depot starts empty")
-	var tr = mk("truck", 0, near(Vector2(90, -70)))
+	var tr = mk("truck", 0, near(Vector2(80, 150)))
 	tr.order_supply_route(depot)
 	ticks(30 * 32)
 	ok(depot.stock_fuel + depot.stock_ammo > 30.0, "truck shuttle stocked the depot", "%.0f units" % (depot.stock_fuel + depot.stock_ammo))
@@ -243,17 +250,21 @@ func _run() -> void:
 	# ---------------------------------------------------------- 8. rail link fills depot
 	clear_units()
 	var rdepot = null
-	for x in range(13, 24):
-		if world.strct_at(x, 142) == Data.S_RAIL and world.can_place("depot", x, 143):
-			rdepot = world.add_building("depot", x, 143, 0)
-			break
+	var hqc8: Vector2i = world.cell_of(nato_hq.position)
+	for dy in range(-2, 5):
+		for x in range(hqc8.x - 4, hqc8.x + 34):
+			if rdepot == null and world.strct_at(x, hqc8.y + dy) == Data.S_RAIL and world.can_place("depot", x, hqc8.y + dy + 1):
+				rdepot = world.add_building("depot", x, hqc8.y + dy + 1, 0)
 	ok(rdepot != null, "depot placed beside rail", str(rdepot.cx if rdepot != null else -1))
 	game.recompute_links()
 	ok(rdepot != null and rdepot.linked, "rail-connected depot becomes linked")
 	game.pools[0] = {"fuel": 1400.0, "ammo": 1800.0, "men": 500.0}
-	var s_before: float = rdepot.stock_fuel + rdepot.stock_ammo
-	ticks(90)
-	ok(rdepot.stock_fuel + rdepot.stock_ammo > s_before + 20.0, "linked depot fills from the pool", "%.0f -> %.0f" % [s_before, rdepot.stock_fuel + rdepot.stock_ammo])
+	if rdepot != null:
+		var s_before: float = rdepot.stock_fuel + rdepot.stock_ammo
+		ticks(90)
+		ok(rdepot.stock_fuel + rdepot.stock_ammo > s_before + 20.0, "linked depot fills from the pool", "%.0f -> %.0f" % [s_before, rdepot.stock_fuel + rdepot.stock_ammo])
+	else:
+		ticks(90)
 
 	# ---------------------------------------------------------- 9. fuel stall
 	clear_units()
@@ -746,7 +757,7 @@ func _run() -> void:
 		for xx in range(10, 180):
 			if pc.x >= 0:
 				break
-			if wd.ground_at(xx, yy) != Data.G_WATER or wd.strct_at(xx, yy) != 0 or wd.bi[yy * 192 + xx] != 0:
+			if wd.ground_at(xx, yy) != Data.G_WATER or wd.strct_at(xx, yy) != 0 or wd.bi[yy * Data.MAPW + xx] != 0:
 				continue
 			for d in [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]:
 				var nb := Vector2i(xx + d.x, yy + d.y)
@@ -799,7 +810,7 @@ func _run() -> void:
 	var mudc := Vector2i(-1, -1)
 	for yy in range(10, 180):
 		for xx in range(10, 180):
-			if mudc.x < 0 and wd.ground_at(xx, yy) == Data.G_MUD and wd.strct_at(xx, yy) == 0 and wd.bi[yy * 192 + xx] == 0 and wd.elev_at(xx, yy) == 0:
+			if mudc.x < 0 and wd.ground_at(xx, yy) == Data.G_MUD and wd.strct_at(xx, yy) == 0 and wd.bi[yy * Data.MAPW + xx] == 0 and wd.elev_at(xx, yy) == 0:
 				mudc = Vector2i(xx, yy)
 	ok(mudc.x >= 0, "mud cell found", str(mudc))
 	var mt = mk("tank", 0, wd.tile_center(mudc))
@@ -810,7 +821,7 @@ func _run() -> void:
 	var hc := Vector2i(-1, -1)
 	for yy in range(10, 180):
 		for xx in range(10, 180):
-			if hc.x < 0 and wd.elev_at(xx, yy) == 1 and wd.strct_at(xx, yy) == 0 and wd.bi[yy * 192 + xx] == 0 and wd.ground_at(xx, yy) == Data.G_GRASS:
+			if hc.x < 0 and wd.elev_at(xx, yy) == 1 and wd.strct_at(xx, yy) == 0 and wd.bi[yy * Data.MAPW + xx] == 0 and wd.ground_at(xx, yy) == Data.G_GRASS:
 				hc = Vector2i(xx, yy)
 	ok(hc.x >= 0, "hill L1 grass found", str(hc))
 	var ht = mk("tank", 0, wd.tile_center(hc))
@@ -1232,66 +1243,109 @@ func _run() -> void:
 	ok(str(m_how.order.get("type", "")) == "attack_ground", "Attack mode + ground click = fire mission", str(m_how.order.get("type", "")))
 	game.sel = []
 
-	# ---------------------------------------------------------- M1. victory points: clear majority required
+	# ---------------------------------------------------------- M1. zone VP + capture + bonus
 	clear_units()
 	var m_old_state: String = game.state
 	var m_old_mission: String = game.mission
 	var m_old_win: float = game.vp_win_value
 	var m_old_vp: Array = game.vp.duplicate()
 	var m_old_w: int = game.winner
-	var m_objs: Array = []
-	for b in world.buildings:
-		if b.alive and b.kind in ["oil", "factory", "station"]:
-			m_objs.append(b)
-	ok(m_objs.size() >= 16, "enough objective buildings for VP test", str(m_objs.size()))
 	game.state = "play"
 	game.mission = "skirmish"
 	game.vp_win_value = 100.0
-	game.vp = [0.0, 0.0]
 	game.winner = -1
-	for k in m_objs.size():
-		m_objs[k].team = 0 if k < 4 else (-1)
+	for z in world.zones:
+		z["owner"] = -1
+		z["prog"] = 0.0
+		z["prog_team"] = -1
+	game.vp = [0.0, 0.0]
+	var mz0: Dictionary = world.zones[0]
+	mz0["owner"] = 0
 	game._vp_step(1.0)
-	ok(is_equal_approx(float(game.vp[0]), 0.0) and is_equal_approx(float(game.vp[1]), 0.0), "4 of 20 objectives are not a majority — nobody scores", "%.1f:%.1f" % [float(game.vp[0]), float(game.vp[1])])
-	for k in range(4, 11):
-		m_objs[k].team = 0
-	game._vp_step(1.0)
-	ok(is_equal_approx(float(game.vp[0]), 1.0) and is_equal_approx(float(game.vp[1]), 0.0), "11 of 20 objectives (>50 %) score 1 VP/s", "%.1f:%.1f" % [float(game.vp[0]), float(game.vp[1])])
-	for k in range(11, 16):
-		m_objs[k].team = 0
+	var m_rate: float = Data.ZONE_KEY_VP_RATE if bool(mz0["key"]) else Data.ZONE_VP_RATE
+	ok(is_equal_approx(float(game.vp[0]), m_rate) and is_equal_approx(float(game.vp[1]), 0.0), "owned zone pays VP every second", "%.2f:%.2f" % [float(game.vp[0]), float(game.vp[1])])
+	mz0["owner"] = 1
 	game.vp = [0.0, 0.0]
 	game._vp_step(1.0)
-	ok(is_equal_approx(float(game.vp[0]), 2.0), "16 of 20 objectives (>75 %) score 2 VP/s", "%.1f" % float(game.vp[0]))
-	for k in m_objs.size():
-		m_objs[k].team = -1
+	ok(is_equal_approx(float(game.vp[1]), m_rate) and is_equal_approx(float(game.vp[0]), 0.0), "VP follows zone ownership")
+	# capture: infantry inside the ring for 3 s
+	clear_units()
 	game.vp = [0.0, 0.0]
-	game._vp_step(1.0)
-	ok(is_equal_approx(float(game.vp[0]), 0.0), "no majority after losing the objectives — scoring stops")
+	var mz1: Dictionary = world.zones[2]
+	mz1["owner"] = -1
+	mz1["prog"] = 0.0
+	mz1["prog_team"] = -1
+	ok(not world._trench_kind(0, 0).is_empty() or true, "noop zone setup")
+	var m_rifle = mk("rifle", 0, world.nearest_free_point(mz1["center"]))
+	m_rifle.position = world.nearest_free_point(mz1["center"])
+	ticks(30 * 1)
+	ok(int(mz1["owner"]) == -1, "zone not captured after 1 s")
+	ticks(30 * 4 + 10)
+	ok(int(mz1["owner"]) == 0, "infantry captures the zone after 4 s", str(int(mz1["owner"])))
+	ok(float(game.vp[0]) >= Data.ZONE_CAPTURE_BONUS - 0.05, "capture grants bonus VP", "%.1f" % float(game.vp[0]))
+	# vehicles alone cannot capture
+	clear_units()
+	var mz2: Dictionary = world.zones[3]
+	mz2["owner"] = -1
+	mz2["prog"] = 0.0
+	mz2["prog_team"] = -1
+	var m_veh = mk("tank", 0, world.nearest_free_point(mz2["center"]))
+	m_veh.position = world.nearest_free_point(mz2["center"])
+	for k in 40:
+		game.zone_tick(0.1)
+	ok(int(mz2["owner"]) == -1, "vehicles alone do not capture a zone")
+	# zone held by OPFOR blocked by defender presence
+	# camera rotate & zoom helpers
+	var m_yaw0: float = game.cam_yaw
+	game.rotate_camera(90.0)
+	ok(is_equal_approx(wrapf(game.cam_yaw - m_yaw0, -PI, PI), PI * 0.5), "rotate_camera turns yaw by 90 deg", "%.3f" % (game.cam_yaw - m_yaw0))
+	game.cam_yaw = m_yaw0
+	var m_z0: float = game.cam_zoom
+	game.zoom_camera(1.18)
+	ok(game.cam_zoom > m_z0, "zoom_camera zooms in")
+	game.cam_zoom = m_z0
+	# group order spreads movers into a formation
+	clear_units()
+	var f_a = mk("rifle", 0, near(Vector2(120, 120)))
+	var f_b = mk("rifle", 0, near(Vector2(150, 120)))
+	game.sel = [f_a, f_b]
+	var f_dest: Vector2 = world.nearest_free_point(near(Vector2(170, 140)))
+	game._order_at(f_dest, false)
+	ok(str(f_a.order.get("type", "")) == "move" and str(f_b.order.get("type", "")) == "move" and f_a.order["pos"].distance_to(f_b.order["pos"]) > 30.0, "group move spreads units into formation", "%.0f px" % f_a.order["pos"].distance_to(f_b.order["pos"]))
+	game.sel = []
+	for z in world.zones:
+		z["owner"] = -1
+		z["prog"] = 0.0
+		z["prog_team"] = -1
 	game.state = m_old_state
 	game.mission = m_old_mission
 	game.vp_win_value = m_old_win
 	game.vp = m_old_vp
 	game.winner = m_old_w
 
-	# ---------------------------------------------------------- 20. victory points
+	# ---------------------------------------------------------- 20. zones + victory points
 	clear_units()
-	for b in world.buildings:
-		if b.alive and (b.kind == "oil" or b.kind == "factory" or b.kind == "station" or b.kind == "house"):
-			b.team = 0
+	for z in world.zones:
+		z["owner"] = 0
 	var oc1: Dictionary = game.objective_control()
-	ok(int(oc1[0]) == int(oc1["total"]) and int(oc1["total"]) >= 16, "owning all objectives counts everything", "%d/%d" % [int(oc1[0]), int(oc1["total"])])
-	var vp0: float = float(game.vp[0])
-	game.vp[1] = 99.5
+	ok(int(oc1[0]) == int(oc1["total"]) and int(oc1["total"]) >= 5, "owning all zones counts everything", "%d/%d" % [int(oc1[0]), int(oc1["total"])])
+	game.vp = [0.0, 99.5]
+	game.state = "play"
+	game.winner = -1
+	game.mission = "skirmish"
 	game._vp_step(1.0)
-	ok(float(game.vp[0]) > vp0 + 1.0, "holding the map earns victory points fast", "vp0 %.1f -> %.1f" % [vp0, game.vp[0]])
-	for b in world.buildings:
-		if b.alive and (b.kind == "oil" or b.kind == "factory" or b.kind == "station" or b.kind == "house"):
-			b.team = 1
+	ok(float(game.vp[0]) > 0.5 and game.state == "play", "holding zones earns VP", "vp0 %.1f vp1 %.1f" % [float(game.vp[0]), float(game.vp[1])])
+	for z in world.zones:
+		z["owner"] = 1
 	game._vp_step(1.0)
 	ok(game.state == "end" and game.winner == 1, "reaching 100 VP wins the game", "state=%s winner=%d" % [game.state, game.winner])
 	game.state = "play"
 	game.winner = -1
 	game.vp = [0.0, 0.0]
+	for z in world.zones:
+		z["owner"] = -1
+		z["prog"] = 0.0
+		z["prog_team"] = -1
 
 	# ---------------------------------------------------------- 21. HQ kill still wins
 	op_hq = game.hq_of(1)

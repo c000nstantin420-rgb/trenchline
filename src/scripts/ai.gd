@@ -9,6 +9,7 @@ var enabled: bool = true
 
 var _think_t: float = 1.0
 var _wave_t: float = 22.0
+var _wave_init: bool = false
 var _wave_size: int = 4
 var _drone_t: float = 12.0
 var _depot_cell: Vector2i = Vector2i(-1, -1)
@@ -18,7 +19,7 @@ var _fpv_t: float = 20.0
 var _staging: bool = false
 var _stage_t: float = 0.0
 var _stage_pos: Vector2 = Vector2.ZERO
-var _stage_target = null
+var _stage_target: Dictionary = {}
 var _raid_t: float = 28.0
 var _raid_units: Array = []
 var _raid_back_t: float = 0.0
@@ -438,20 +439,35 @@ func _do_expand(own: Array, hq) -> void:
 	if _expand_t > 0.0:
 		return
 	_expand_t = 8.0
-	var best = null
+	var lvl: int = _lvl()
+	var grace: float = [90.0, 60.0, 30.0][lvl]
+	if game.time_s < grace:
+		return
+	var mine_z: int = 0
+	for z in game.world.zones:
+		if int(z["owner"]) == team:
+			mine_z += 1
+	var cap_z: int = 1 if (lvl == 0 and game.time_s < 200.0) else 2
+	if game.time_s > 300.0:
+		cap_z += 1
+	if mine_z >= cap_z:
+		return
+	var best: Dictionary = {}
 	var best_d: float = 1e12
-	for b in game.world.buildings:
-		if not b.alive or b.team == team:
+	for z in game.world.zones:
+		if int(z["owner"]) == team:
 			continue
-		if b.kind == "hq" or b.kind == "bunker":
+		var d: float = Vector2(z["center"]).distance_to(hq.position)
+		if d > 3200.0:
 			continue
-		var d: float = b.position.distance_to(hq.position)
-		if d > 3000.0:
+		if int(z["owner"]) == 1 - team and game.time_s < [240.0, 150.0, 90.0][lvl]:
 			continue
 		if d < best_d:
 			best_d = d
-			best = b
-	if best == null:
+			best = z
+	if best.is_empty():
+		return
+	if _zone_being_expanded(best):
 		return
 	for u in own:
 		if u.kind != "rifle" or u.garrison != null or u.has_meta("vanguard"):
@@ -460,11 +476,20 @@ func _do_expand(own: Array, hq) -> void:
 		if ot == "idle" or ot == "hold":
 			if _raid_units.has(u):
 				continue
-			u.order_move(best.position + Vector2(_rng.randf_range(-60, 60), _rng.randf_range(-60, 60)), true)
+			var ctr: Vector2 = best["center"]
+			u.order_move(ctr + Vector2(_rng.randf_range(-70, 70), _rng.randf_range(-70, 70)), true)
 			return
 
 
-# ------------------------------------------------------------ waves
+func _zone_being_expanded(z: Dictionary) -> bool:
+	var ctr: Vector2 = z["center"]
+	var rad: float = float(z["radius"])
+	for u in game.units:
+		if not u.alive or u.team != team or u.kind != "rifle":
+			continue
+		if u.position.distance_to(ctr) < rad + 90.0:
+			return true
+	return false
 
 func _do_pontoon(own: Array, hq) -> void:
 	_pontoon_t -= 1.5
@@ -635,24 +660,27 @@ func _do_counter_battery(own: Array) -> void:
 
 
 func _do_waves(own: Array, hq) -> void:
+	if not _wave_init:
+		_wave_init = true
+		_wave_t = [105.0, 58.0, 26.0][_lvl()]
 	if _staging:
 		_stage_t -= 1.5
 		if _stage_t <= 0.0:
 			_staging = false
-			if _stage_target == null or not is_instance_valid(_stage_target) or not _stage_target.alive:
+			if _stage_target.is_empty():
 				_stage_target = _pick_target(hq)
-			if _stage_target != null:
+			if not _stage_target.is_empty():
 				var jitter: Vector2 = Vector2(_rng.randf_range(-70, 70), _rng.randf_range(-70, 70))
 				for u in own:
 					if u.kind in ["rifle", "tank", "ifv", "at", "aa"] and u.garrison == null and not _raid_units.has(u) and not u.has_meta("vanguard"):
 						var ot: String = str(u.order.get("type", "idle"))
 						if ot == "idle" or ot == "hold" or ot == "attack_move" or ot == "move":
-							u.order_move(_stage_target.position + jitter, true)
+							u.order_move(Vector2(_stage_target["center"]) + jitter, true)
 		return
 	_wave_t -= 1.5
 	if _wave_t > 0.0:
 		return
-	_wave_t = [58.0, 32.0, 20.0][_lvl()]
+	_wave_t = [75.0, 45.0, 26.0][_lvl()]
 	var army: int = 0
 	for u in own:
 		if u.kind in ["rifle", "tank", "ifv", "at", "aa"] and u.garrison == null and not _raid_units.has(u) and not u.has_meta("vanguard"):
@@ -660,28 +688,28 @@ func _do_waves(own: Array, hq) -> void:
 	if army < _wave_size:
 		return
 	_stage_target = _pick_target(hq)
-	if _stage_target == null:
+	if _stage_target.is_empty():
 		return
 	_wave_size = mini(_wave_size + 2, 16)
 	_staging = true
 	_stage_t = [14.0, 10.0, 7.0][_lvl()]
 	var hq_pos: Vector2 = hq.position
-	_stage_pos = hq_pos.lerp(_stage_target.position, 0.45)
+	_stage_pos = hq_pos.lerp(Vector2(_stage_target["center"]), 0.45)
 	_stage_pos = game.world.nearest_free_point(_stage_pos)
 	# combined arms: bring organic artillery into firing range of the wave objective
 	if _lvl() >= 1:
-		var gdir: Vector2 = (_stage_pos - _stage_target.position).normalized()
+		var gdir: Vector2 = (_stage_pos - Vector2(_stage_target["center"])).normalized()
 		if gdir.length() < 0.1:
 			gdir = Vector2.RIGHT
 		for u in own:
 			if u.kind in ["howitzer", "mlrs"] and u.garrison == null and str(u.order.get("type", "idle")) in ["idle", "hold", "move"]:
 				var wpn: Dictionary = u.weapons[0] if u.weapons.size() > 0 else {}
 				var rng_w: float = float(wpn.get("range", 900.0)) * 0.85
-				var d_t: float = u.position.distance_to(_stage_target.position)
+				var d_t: float = u.position.distance_to(Vector2(_stage_target["center"]))
 				if d_t > rng_w:
-					var fp: Vector2 = game.world.nearest_free_point(_stage_target.position + gdir * rng_w)
+					var fp: Vector2 = game.world.nearest_free_point(Vector2(_stage_target["center"]) + gdir * rng_w)
 					u.order_move(fp, false)
-	var right: Vector2 = (_stage_target.position - hq_pos).normalized().rotated(PI * 0.5)
+	var right: Vector2 = (Vector2(_stage_target["center"]) - hq_pos).normalized().rotated(PI * 0.5)
 	for i in own.size():
 		var u = own[i]
 		if u.kind in ["rifle", "tank", "ifv", "at", "aa"] and u.garrison == null and not _raid_units.has(u) and not u.has_meta("vanguard"):
@@ -691,24 +719,19 @@ func _do_waves(own: Array, hq) -> void:
 
 
 func _pick_target(hq):
-	var best = null
+	# wave objective = nearest zone we do not own yet (enemy-held zones weighted up)
+	var best: Dictionary = {}
 	var best_score: float = 1e12
-	for b in game.world.buildings:
-		if not b.alive or b.team == team:
+	for z in game.world.zones:
+		if int(z["owner"]) == team:
 			continue
-		var s: float = 0.0
-		match b.kind:
-			"oil": s = 0.72
-			"factory": s = 0.75
-			"house": s = 0.95
-			"station": s = 0.85
-			"depot": s = 0.8
-			"hq": s = 1.35
-			_: s = 2.0
-		if b.team == -1:
-			s *= 2.6
-		var score: float = b.position.distance_to(hq.position) * s
-		if score < best_score:
-			best_score = score
-			best = b
+		var d: float = Vector2(z["center"]).distance_to(hq.position)
+		if d > 5600.0:
+			continue
+		var s: float = d * (0.8 if int(z["owner"]) < 0 else 1.15)
+		if bool(z["key"]):
+			s *= 0.85
+		if s < best_score:
+			best_score = s
+			best = z
 	return best

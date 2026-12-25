@@ -2,9 +2,9 @@ extends RefCounted
 ## Data.gd — static definitions for Trenchline (all balance numbers live here).
 
 const TS := 32
-const MAPW := 192
-const MAPH := 192
-const MAP_PX := 6144.0
+const MAPW := 256
+const MAPH := 256
+const MAP_PX := 8192.0
 const SEED := 2027
 
 # --- ground ids
@@ -90,6 +90,10 @@ const DETECT_RANGE := 120.0
 const DRONE_DETECT_RANGE := 430.0
 const SNIPER_REVEAL := 5.0
 const VP_WIN := 100.0
+const ZONE_CAPTURE_TIME := 4.0
+const ZONE_VP_RATE := 0.12
+const ZONE_KEY_VP_RATE := 0.2
+const ZONE_CAPTURE_BONUS := 3.0
 const BRIDGE_HP := 170.0
 const MINE_DMG := 95.0
 const MINE_AP := 75.0
@@ -179,7 +183,7 @@ const UNITS := {
 		"desc": "Main battle tank. Packed frontal armor, thirsty for fuel.",
 		"weapons": [
 			{"name": "120mm", "range": 430.0, "dmg": 115.0, "ap": 95.0, "rof": 0.18, "cost": 4.0, "kind": "shell", "travel": 900.0, "blast": 26.0},
-			{"name": "Coax", "range": 230.0, "dmg": 5.0, "ap": 1.0, "rof": 4.0, "cost": 0.5, "kind": "bullet", "travel": 0.0, "blast": 0.0},
+			{"name": "Coax", "range": 230.0, "dmg": 5.0, "ap": 1.0, "rof": 4.0, "cost": 0.15, "kind": "bullet", "travel": 0.0, "blast": 0.0},
 		],
 	},
 	"ifv": {

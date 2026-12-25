@@ -8,12 +8,16 @@ const ATLAS := {
 	"grass": 0, "field": 4, "forest": 8, "water": 12, "town": 16, "road": 18,
 	"mud": 20, "trench": 22, "bridge": 24, "rail": 26, "scorch": 28, "sand": 30,
 	"trench_l": 32, "trench_r": 33, "trench_lr": 34, "trench_v": 35, "rail_v": 36,
+	"trench_lu": 34, "trench_ru": 34, "trench_ld": 34, "trench_rd": 34,
+	"rail_lu": 36, "rail_ru": 36, "rail_ld": 36, "rail_rd": 36,
 	"hill": 38,
 }
 const VARIANTS := {
 	"grass": 4, "field": 4, "forest": 4, "water": 4, "town": 2, "road": 2,
 	"mud": 2, "trench": 2, "bridge": 2, "rail": 2, "scorch": 2, "sand": 2,
 	"trench_l": 1, "trench_r": 1, "trench_lr": 1, "trench_v": 1, "rail_v": 2,
+	"trench_lu": 1, "trench_ru": 1, "trench_ld": 1, "trench_rd": 1,
+	"rail_lu": 2, "rail_ru": 2, "rail_ld": 2, "rail_rd": 2,
 	"hill": 4,
 }
 
@@ -685,7 +689,7 @@ static func minimap_tex(world) -> ImageTexture:
 
 # ============================================================ overlay atlas (transparent decals)
 
-const OVL := {"trench": 0, "trench_l": 1, "trench_r": 2, "trench_lr": 3, "trench_v": 4, "rail": 5, "rail_v": 6, "bridge": 7, "bridge_v": 8, "pontoon": 9, "pontoon_v": 10, "rail_x": 11, "mine": 12, "mine_e": 13}
+const OVL := {"trench": 0, "trench_l": 1, "trench_r": 2, "trench_lr": 3, "trench_v": 4, "rail": 5, "rail_v": 6, "bridge": 7, "bridge_v": 8, "pontoon": 9, "pontoon_v": 10, "rail_x": 11, "mine": 12, "mine_e": 13, "rail_lu": 14, "rail_ru": 15, "rail_ld": 16, "rail_rd": 17, "trench_lu": 18, "trench_ru": 19, "trench_ld": 20, "trench_rd": 21}
 static var _ovl_tex: ImageTexture = null
 
 
@@ -721,7 +725,59 @@ static func _paint_overlay(img: Image, ox: int, oy: int, name: String) -> void:
 	var wood := Color("#7a5a38")
 	var wood_d := Color("#57402a")
 	var wood_l := Color("#94714a")
-	if name.begins_with("trench"):
+	if name in ["trench_lu", "trench_ru", "trench_ld", "trench_rd"]:
+		var th: String = name.substr(7, 1)
+		var tv: String = name.substr(8, 1)
+		for y in TS:
+			for x in TS:
+				var hc := Color(0, 0, 0, 0)
+				var vc2 := Color(0, 0, 0, 0)
+				if (th == "l" and x <= 15) or (th == "r" and x >= 16):
+					var t: int = y
+					var h: float = _oh(x, y)
+					if t >= 5 and t <= 26:
+						if t <= 8 or t >= 23:
+							hc = sand.lerp(sand_l, h * 0.6).darkened(0.12)
+						else:
+							var mid: float = absf(float(t) - 15.5) / 7.5
+							hc = earth_d.lerp(earth_m, 0.25 + 0.45 * mid + 0.2 * h).darkened(0.25 * mid)
+				if (tv == "u" and y <= 15) or (tv == "d" and y >= 16):
+					var t2: int = x
+					var h2: float = _oh(x, y)
+					if t2 >= 5 and t2 <= 26:
+						if t2 <= 8 or t2 >= 23:
+							vc2 = sand.lerp(sand_l, h2 * 0.6).darkened(0.12)
+						else:
+							var mid2: float = absf(float(t2) - 15.5) / 7.5
+							vc2 = earth_d.lerp(earth_m, 0.25 + 0.45 * mid2 + 0.2 * h2).darkened(0.25 * mid2)
+				var cc: Color = hc if hc.a > 0.03 else vc2
+				if hc.a > 0.03 and vc2.a > 0.03:
+					cc = hc.lerp(vc2, 0.5)
+				if cc.a > 0.03:
+					_opx(img, ox, oy, x, y, cc)
+	elif name in ["rail_lu", "rail_ru", "rail_ld", "rail_rd"]:
+		var rh2: String = name.substr(5, 1)
+		var rv2: String = name.substr(6, 1)
+		for y in TS:
+			for x in TS:
+				var hh: float = _oh(x, y)
+				var rc := Color(0, 0, 0, 0)
+				if (rh2 == "l" and x <= 15) or (rh2 == "r" and x >= 16):
+					if x % 6 < 2 and y >= 6 and y <= 25:
+						rc = sleeper.lerp(wood_d, hh * 0.4)
+					if y == 9 or y == 10 or y == 21 or y == 22:
+						rc = steel_d if (y == 9 or y == 21) else steel
+				if (rv2 == "u" and y <= 15) or (rv2 == "d" and y >= 16):
+					var vrc := Color(0, 0, 0, 0)
+					if y % 6 < 2 and x >= 6 and x <= 25:
+						vrc = sleeper.lerp(wood_d, hh * 0.4)
+					if x == 9 or x == 10 or x == 21 or x == 22:
+						vrc = steel_d if (x == 9 or x == 21) else steel
+					if vrc.a > 0.03:
+						rc = vrc if rc.a <= 0.03 else vrc
+				if rc.a > 0.03:
+					_opx(img, ox, oy, x, y, rc)
+	elif name.begins_with("trench"):
 		var vert: bool = name == "trench_v"
 		var open_a0: bool = name == "trench_l" or name == "trench_lr" or vert
 		var open_a1: bool = name == "trench_r" or name == "trench_lr" or vert

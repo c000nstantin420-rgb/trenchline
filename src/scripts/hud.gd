@@ -22,6 +22,9 @@ var lbl_vp: Label = null
 var lbl_time: Label = null
 var lbl_cap: Label = null
 var lbl_mode: Label = null
+var lbl_warn: Label = null
+var lbl_end_reason: Label = null
+var cam_btns: Dictionary = {}
 var btn_pause: Button = null
 var btn_gfx: Button = null
 var btn_snd: Button = null
@@ -98,6 +101,18 @@ class Minimap extends Control:
 				continue
 			var col: Color = Data.TEAM_COLORS[b.team] if b.team >= 0 else Color(0.62, 0.62, 0.58)
 			draw_rect(Rect2(b.position.x * sx - 3.0, b.position.y * sy - 3.0, 6.0, 6.0), col.darkened(0.1))
+		for z in g.world.zones:
+			var zc: Vector2 = z["center"]
+			var zr: float = float(z["radius"]) * sx
+			var zo: int = int(z["owner"])
+			var zcol: Color = Color(0.62, 0.66, 0.7, 0.85) if zo < 0 else (Color(0.3, 0.9, 0.5, 0.95) if zo == 0 else Color(1.0, 0.42, 0.34, 0.95))
+			draw_arc(Vector2(zc.x * sx, zc.y * sy), zr, 0.0, TAU, 20, zcol, 1.6)
+			if bool(z["key"]):
+				draw_arc(Vector2(zc.x * sx, zc.y * sy), zr + 2.0, 0.0, TAU, 20, Color(0.95, 0.85, 0.4, 0.8), 1.0)
+			if float(z["prog"]) > 0.0 and int(z["prog_team"]) >= 0:
+				var zpc: Color = Color(0.5, 1.0, 0.7, 0.9) if int(z["prog_team"]) == 0 else Color(1.0, 0.5, 0.4, 0.9)
+				var zfr: float = clampf(float(z["prog"]) / Data.ZONE_CAPTURE_TIME, 0.0, 1.0)
+				draw_arc(Vector2(zc.x * sx, zc.y * sy), zr + 1.0, -PI * 0.5, -PI * 0.5 + TAU * zfr, 20, zpc, 2.4)
 		for u in g.units:
 			if not u.alive:
 				continue
@@ -254,43 +269,47 @@ class GoalsPanel extends Control:
 		if g == null:
 			return
 		var f: Font = ThemeDB.fallback_font
-		var gv: Dictionary = g.goal_v
-		var rows: Array = [
-			["Move a squad  (right-click ground)", int(gv.get("move", 0)) >= 1],
-			["Dig 5 trench tiles  (T + drag line)", int(gv.get("trench", 0)) >= 5],
-			["Start a supply route (truck + own depot)", int(gv.get("route", 0)) >= 1],
-			["Garrison a house  (infantry + building)", int(gv.get("garrison", 0)) >= 1],
-			["Take a victory-point site  (%d/%d held)" % [int(g.objective_held(0)), int(g.objective_total())], int(gv.get("zone", 0)) >= 1],
-			["Destroy an enemy unit  (kills: %d)" % int(g.stats["kills"][0]), int(g.stats["kills"][0]) >= 1],
-		]
-		var done_n: int = 0
-		for r in rows:
-			if bool(r[1]):
-				done_n += 1
-		var all_done: bool = done_n >= rows.size()
-		var w: float = 352.0
-		var h: float = 28.0 if all_done else 34.0 + rows.size() * 17.0
-		draw_rect(Rect2(0, 0, w, h), Color(0.04, 0.058, 0.075, 0.80))
+		var w: float = 372.0
+		var h: float = 176.0
+		draw_rect(Rect2(0, 0, w, h), Color(0.04, 0.058, 0.075, 0.82))
 		draw_rect(Rect2(0, 0, w, h), Color(0.36, 0.62, 0.82, 0.55), false, 1.0)
-		draw_string(f, Vector2(10, 18), "OBJECTIVES  %d/%d" % [done_n, rows.size()], HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color(0.55, 0.88, 1.0) if not all_done else Color(0.55, 0.95, 0.65))
-		if all_done:
-			draw_string(f, Vector2(200, 18), "ALL COMPLETE", HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(0.55, 0.95, 0.65))
-			return
-		var y: float = 40.0
-		var next_open: bool = true
-		for r in rows:
-			var done: bool = bool(r[1])
-			var square := Rect2(10.0, y - 9.0, 9.0, 9.0)
-			if done:
-				draw_rect(square, Color(0.35, 0.85, 0.5))
-				draw_string(f, Vector2(23, y), str(r[0]), HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color(0.52, 0.72, 0.6))
-			else:
-				draw_rect(square, Color(0.25, 0.36, 0.46), false, 1.0)
-				var col: Color = Color(0.92, 0.95, 0.98) if next_open else Color(0.58, 0.66, 0.72)
-				draw_string(f, Vector2(23, y), str(r[0]), HORIZONTAL_ALIGNMENT_LEFT, -1, 11, col)
-				next_open = false
-			y += 17.0
-
+		var steps: Array = g.tutorial_steps()
+		var ti: int = g.tutorial_index()
+		if ti >= 0:
+			var done_n: int = 0
+			for st in steps:
+				if bool(st["done"]):
+					done_n += 1
+			draw_string(f, Vector2(10, 18), "OBJECTIVE  %d/%d" % [done_n + 1, steps.size()], HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(0.55, 0.88, 1.0))
+			var cur: Dictionary = steps[ti]
+			draw_string(f, Vector2(10, 42), str(cur["title"]), HORIZONTAL_ALIGNMENT_LEFT, -1, 15, Color(0.95, 0.97, 1.0))
+			draw_string(f, Vector2(10, 62), str(cur["hint"]), HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color(0.78, 0.85, 0.9))
+			for k in steps.size():
+				var px: float = 14.0 + k * 16.0
+				var col: Color = Color(0.35, 0.85, 0.5) if bool(steps[k]["done"]) else (Color(0.95, 0.85, 0.45) if k == ti else Color(0.25, 0.32, 0.4))
+				draw_circle(Vector2(px, 86.0), 4.0, col)
+		else:
+			draw_string(f, Vector2(10, 18), "MISSION", HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(0.55, 0.95, 0.65))
+			draw_string(f, Vector2(10, 42), "Hold zones — first to %d VP wins" % int(g.vp_win_value), HORIZONTAL_ALIGNMENT_LEFT, -1, 15, Color(0.95, 0.97, 1.0))
+			draw_string(f, Vector2(10, 62), "Every held zone pays VP (gold = key zone, pays more).", HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color(0.78, 0.85, 0.9))
+			draw_string(f, Vector2(10, 78), "Capture with infantry: stand inside the ring for 4 s.", HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color(0.78, 0.85, 0.9))
+		var zs: Array = g.world.zones
+		draw_string(f, Vector2(10, 122), "ZONES  %d : %d" % [int(g.objective_held(0)), int(g.objective_held(1))], HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(0.8, 0.88, 0.95))
+		if zs.size() > 0:
+			var bw: float = (w - 20.0) / float(zs.size())
+			for k in zs.size():
+				var z: Dictionary = zs[k]
+				var own: int = int(z["owner"])
+				var r := Rect2(10.0 + k * bw, 130.0, bw - 4.0, 16.0)
+				var col2: Color = Color(0.32, 0.35, 0.4) if own < 0 else (Color(0.28, 0.65, 0.42) if own == 0 else Color(0.72, 0.3, 0.26))
+				draw_rect(r, col2)
+				var p: float = float(z["prog"]) / float(Data.ZONE_CAPTURE_TIME)
+				if p > 0.0 and int(z["prog_team"]) >= 0:
+					var pcol: Color = Color(0.5, 0.95, 0.7) if int(z["prog_team"]) == 0 else Color(1.0, 0.5, 0.4)
+					draw_rect(Rect2(r.position, Vector2(r.size.x * clampf(p, 0.0, 1.0), r.size.y)), Color(pcol.r, pcol.g, pcol.b, 0.5))
+				if bool(z["key"]):
+					draw_rect(r, Color(0.95, 0.85, 0.4, 0.9), false, 1.5)
+			draw_string(f, Vector2(10, 162), "4 s capture · gold outline = key zone · +%d VP on capture" % int(Data.ZONE_CAPTURE_BONUS), HORIZONTAL_ALIGNMENT_LEFT, -1, 10, Color(0.6, 0.68, 0.75))
 
 func setup(g) -> void:
 	game = g
@@ -300,8 +319,8 @@ func setup(g) -> void:
 	_buildTopBar()
 	goals_panel = GoalsPanel.new()
 	goals_panel.hud = self
-	goals_panel.position = Vector2(10, 66)
-	goals_panel.size = Vector2(352, 150)
+	goals_panel.position = Vector2(10, 60)
+	goals_panel.size = Vector2(372, 176)
 	goals_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	goals_panel.visible = false
 	_root.add_child(goals_panel)
@@ -323,6 +342,7 @@ func setup(g) -> void:
 	_buildBottomBar()
 	_buildBuildPanel()
 	_buildToasts()
+	_buildCamButtons()
 	_buildMenu()
 	_buildEnd()
 	_buildPause()
@@ -621,7 +641,7 @@ func _buildMenu() -> void:
 	var sp := Control.new()
 	sp.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	head.add_child(sp)
-	var ver := _lbl("v0.8.1 · Godot 4.7 · Web · 3D", 12, Color(0.45, 0.52, 0.58))
+	var ver := _lbl("v0.9.0 · Godot 4.7 · Web · 3D", 12, Color(0.45, 0.52, 0.58))
 	ver.size_flags_vertical = Control.SIZE_SHRINK_END
 	head.add_child(ver)
 	var sub := _lbl("Modern Warfare RTS — Supply Lines · Trenches · Steel", 13, Color(0.78, 0.85, 0.9))
@@ -638,7 +658,7 @@ func _buildMenu() -> void:
 	left.add_theme_constant_override("separation", 4)
 	cols.add_child(left)
 	left.add_child(_lbl("OBJECTIVE", 14, Color(1.0, 0.82, 0.45)))
-	var lt := _lbl("You command NATO against the OPFOR on a 192×192 map. Win by reaching 100\nvictory points (hold towns, oil derricks, ammo plants, rail stations) or by\ndestroying / capturing the enemy HQ.\n\n• Vehicles burn fuel and finite ammo, squads carry limited rounds, drones run\n  on battery — rearm while stationary at depots/trucks. Light fog hides enemy\n  movement unless your units, snipers or drones see it.\n• Snipers/AT teams stay concealed until they fire; hills boost vision and\n  reach; forests hide from drones; towns are house-to-house; garrisons hold.\n• Engineers: trenches, bridges, mines, depots, bunkers, rail, demolitions.\n• Artillery needs a spotter; FPV drones strike vehicles one-way; AA shoots\n  drones; recon drones reveal hidden troops.", 11, Color(0.74, 0.81, 0.87))
+	var lt := _lbl("You command NATO against the OPFOR on a 256×256 map. Win by reaching 100 VP\n(hold the 6 named ZONES: bridges and towns; key zones pay more) or by\ndestroying / capturing the enemy HQ.\n\n• Vehicles burn fuel and finite ammo, squads carry limited rounds, drones run\n  on battery — rearm while stationary at depots/trucks. Light fog hides enemy\n  movement unless your units, snipers or drones see it.\n• Snipers/AT teams stay concealed until they fire; hills boost vision and\n  reach; forests hide from drones; towns are house-to-house; garrisons hold.\n• Engineers: trenches, bridges, mines, depots, bunkers, rail, demolitions.\n• Artillery: right-click MOVES it; Attack mode (A) + tap ground = fire mission.\n  It needs a spotter; FPV drones strike vehicles one-way; AA shoots drones.\n• Camera: Q/E or \u27F2\u27F3 buttons rotate, Z/C pitch, wheel/pinch zoom, 2-finger twist rotates.", 11, Color(0.74, 0.81, 0.87))
 	left.add_child(lt)
 	var right := VBoxContainer.new()
 	right.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -722,6 +742,9 @@ func _buildEnd() -> void:
 	lbl_end_stats = _lbl("", 16, Color(0.85, 0.9, 0.95))
 	lbl_end_stats.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	v.add_child(lbl_end_stats)
+	lbl_end_reason = _lbl("", 15, Color(0.98, 0.85, 0.6))
+	lbl_end_reason.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	v.add_child(lbl_end_reason)
 	var b := Button.new()
 	b.text = "DEPLOY AGAIN"
 	b.custom_minimum_size = Vector2(240, 52)
@@ -997,10 +1020,12 @@ func _refresh_order_buttons() -> void:
 		match id:
 			"trench":
 				en = has_inf
-			"rail", "bridge", "depot", "bunker", "demolish":
+			"rail", "bridge", "pontoon", "depot", "bunker", "demolish":
 				en = has_eng
 			_:
 				pass
+		var is_job: bool = id in ["trench", "rail", "bridge", "pontoon", "depot", "bunker", "demolish"]
+		b.visible = (not is_job) or en
 		b.disabled = not en
 		var active: bool = game.mode == id
 		var base_col: Color = Color(0.88, 0.92, 0.95)
@@ -1046,6 +1071,10 @@ func _process(delta: float) -> void:
 	var playing: bool = game.state == "play"
 	top_bar.visible = playing
 	bottom_bar.visible = playing
+	for cbk in cam_btns.keys():
+		cam_btns[cbk].visible = playing
+	if lbl_warn != null and not playing:
+		lbl_warn.visible = false
 	menu_overlay.visible = game.state == "menu"
 	end_overlay.visible = game.state == "end"
 	pause_lbl.visible = playing and game.paused
@@ -1077,10 +1106,16 @@ func _process(delta: float) -> void:
 
 func _mode_text() -> String:
 	if game.mode == "":
-		return ""
+		return "Right-click / tap ground = MOVE   ·   A = ATTACK / FIRE MISSION mode   ·   Q/E or \u27F2\u27F3 rotate camera"
 	match game.mode:
 		"attack_move":
-			return "MODE: ATTACK-MOVE — tap target point (right-click cancels)"
+			return "MODE: ATTACK / FIRE MISSION — tap the target area (right-click cancels)"
+		"pontoon":
+			return "MODE: PONTOON — drag across water"
+		"mines":
+			return "MODE: MINES — tap the ground"
+		"demine":
+			return "MODE: DEMINE — tap a known mine"
 		"move":
 			return "MODE: MOVE — tap destination"
 		"trench":
@@ -1126,11 +1161,20 @@ func _refresh_top() -> void:
 					h0 += 1
 		lbl_vp.text = "ALDENHOF %d/%d  VP %d:%d  G %d:%d" % [h0, hn, int(float(game.vp[0])), int(float(game.vp[1])), int(oc[0]), int(oc[1])]
 	elif game.mission == "mission_river":
-		lbl_vp.text = "VP %d:%.0f/%.0f  GROUND %d:%d" % [int(float(game.vp[0])), float(game.vp[1]), float(game.vp_win_value), int(oc[0]), int(oc[1])]
+		lbl_vp.text = "VP %d:%.0f/%.0f  ZONES %d:%d" % [int(float(game.vp[0])), float(game.vp[1]), float(game.vp_win_value), int(oc[0]), int(oc[1])]
 	else:
-		lbl_vp.text = "VP %d:%d  GROUND %d:%d" % [int(float(game.vp[0])), int(float(game.vp[1])), int(oc[0]), int(oc[1])]
+		lbl_vp.text = "VP %d:%d  ZONES %d:%d" % [int(float(game.vp[0])), int(float(game.vp[1])), int(oc[0]), int(oc[1])]
 	var ts: int = int(game.time_s)
 	lbl_time.text = "%02d:%02d" % [int(ts / 60), ts % 60]
+	if lbl_warn != null:
+		var ocw: Dictionary = game.objective_control()
+		var wz0: int = int(ocw[0])
+		var wz1: int = int(ocw[1])
+		if wz1 > wz0 and float(game.vp[1]) > float(game.vp[0]) + 3.0:
+			lbl_warn.text = "OPFOR HOLDS %d ZONES  (%d:%d VP) — capture zones to stop their score!" % [wz1, int(float(game.vp[0])), int(float(game.vp[1]))]
+			lbl_warn.visible = true
+		else:
+			lbl_warn.visible = false
 
 
 func _on_state_changed() -> void:
@@ -1145,4 +1189,53 @@ func _on_state_changed() -> void:
 		lbl_end_stats.text = "Time %02d:%02d   ·   Enemy units destroyed: %d   ·   Units lost: %d   ·   Units built: %d" % [
 			int(ts / 60), ts % 60, int(game.stats["kills"][0]), int(game.stats["lost"][0]), int(game.stats["built"][0])
 			]
+		if lbl_end_reason != null:
+			lbl_end_reason.text = str(game.end_reason)
 		build_open = false
+
+func _buildCamButtons() -> void:
+	var defs: Array = [["rot_l", "\u27F2", -170.0, -126.0], ["rot_r", "\u27F3", -124.0, -80.0], ["zin", "+", -78.0, -44.0], ["zout", "\u2212", -42.0, -8.0]]
+	for d in defs:
+		var b := Button.new()
+		b.text = str(d[1])
+		_style_btn(b)
+		b.focus_mode = Control.FOCUS_NONE
+		b.anchor_left = 1.0
+		b.anchor_right = 1.0
+		b.anchor_top = 1.0
+		b.anchor_bottom = 1.0
+		b.offset_left = float(d[2])
+		b.offset_right = float(d[3])
+		b.offset_top = -156.0
+		b.offset_bottom = -120.0
+		b.add_theme_font_size_override("font_size", 16)
+		var id: String = str(d[0])
+		b.pressed.connect(_on_cam_btn.bind(id))
+		_root.add_child(b)
+		cam_btns[id] = b
+	lbl_warn = _lbl("", 13, Color(1.0, 0.72, 0.45))
+	lbl_warn.anchor_left = 0.5
+	lbl_warn.anchor_right = 0.5
+	lbl_warn.offset_left = -320.0
+	lbl_warn.offset_right = 320.0
+	lbl_warn.offset_top = 46.0
+	lbl_warn.offset_bottom = 68.0
+	lbl_warn.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	lbl_warn.add_theme_constant_override("outline_size", 5)
+	lbl_warn.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.85))
+	lbl_warn.visible = false
+	_root.add_child(lbl_warn)
+
+
+func _on_cam_btn(id: String) -> void:
+	if game == null:
+		return
+	match id:
+		"rot_l":
+			game.rotate_camera(45.0)
+		"rot_r":
+			game.rotate_camera(-45.0)
+		"zin":
+			game.zoom_camera(1.18)
+		"zout":
+			game.zoom_camera(0.85)

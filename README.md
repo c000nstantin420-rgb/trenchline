@@ -250,6 +250,73 @@ hills, towns, bridges, drones and a logistics-hungry OPFOR commander.
 - Tests: 215/215 (M0 artillery order semantics, M1 majority VP scoring). Version 0.8.1.
 - Roadmap for the full gameplay overhaul: `.hermes/plans/2026-12-25_153130-trenchline-gameplay-overhaul.md`.
 
+## v0.9.0 — Gameplay overhaul: zones, bigger map, touch controls, camera rotation, combat fixes
+
+### Map & world (256×256, density, no artefacts)
+- **Map enlarged 192→256 tiles** (8192 px, 65k cells); layout scaled and densified: 3 towns
+  (ALDENHOF / STEINBACH / NEUDORF), ~90–117 buildings, 12 oil derricks, 6 factories, 6 stations,
+  10 bunkers, 74–92 forest blobs, 84 fields, 16 hills. `tests/mapcheck.gd` (150 checks): all zones
+  reachable by infantry + vehicles, rail never on high ground, no isolated trench blocks,
+  content-within-6-tiles coverage ≥ 55 %.
+- **Rail fixed**: dedicated corridors are flattened and cleared before painting; L-bends use new
+  rail corner tiles (`rail_lu/ru/ld/rd`) instead of 90° crossings; pre-laid rail starts at the HQ
+  edge into the forward station. UI overlays: 4 corner tiles for rail and trenches
+  (`trench_lu/ru/ld/rd`, connected pre-built trench lines guarding town approaches).
+- **No more scattered "tetris" trench blocks** (AI single-tile fallback was removed in 0.8.1; town
+  defence lines are proper contiguous runs ≥ 5 tiles).
+
+### Zones instead of 20 hidden objectives
+- Every map has **named zones** (3 bridges + 3 towns on Valley/River; River loses the washed-out
+  south bridge → 5 zones). HUD top-left card: **current tutorial objective** (6 guided steps:
+  select → move → capture a zone → build a tank → call artillery → destroy an enemy unit), then
+  the mission line; below it a **zone strip** with owner colour, capture progress bar and gold key
+  outline. Minimap draws zone rings (ownership + progress), 3D view places a **flag pole per zone**
+  (grey = neutral, green = NATO, red = OPFOR).
+- **Capture**: infantry inside the ring for `4 s` (4.0), uncontested (enemy units block); vehicles
+  alone cannot capture. Capture = **+3 VP** one-off and toast/ping.
+- **Scoring**: each held zone pays out — regular **+0.12 VP/s**, key zones (CENTER BRIDGE,
+  ALDENHOF) **+0.2 VP/s**; first side at 100 VP (or enemy HQ destroyed/captured) wins. HUD warning
+  banner when OPFOR leads on zones: "OPFOR HOLDS n ZONES — capture zones to stop their score!".
+- **End screen explains the result** (`game.end_reason`): "OPFOR reached 100 victory points by
+  holding zones", "Our HQ was destroyed", "HQ captured by …", "ALDENHOF secured", "Held out for 5:00".
+- **First launch defaults to Easy** (settings default `ai=0` when no settings file exists).
+
+### AI pacing
+- Expansion is now **zone-aware and throttled**: Easy waits 90 s, max 1 zone until 200 s; Normal
+  60 s; Hard 30 s; enemy-held zones are ignored until 240/150/90 s. Easy's vanguard only secures
+  the nearest zone — no early rush at the base. Wave timings: first wave 105/58/26 s, interval
+  75/45/26 s. Waves pick the nearest unowned zone (enemy-held & key zones weighted up) and bring
+  organic artillery into firing range as before.
+
+### Controls & HUD (touch-first iPad)
+- **Camera rotation**: Q/E keys, HUD `⟲ ⟳` buttons (touch), and **two-finger twist** on touch
+  screens; `+ −` zoom buttons and pinch zoom; 2-finger pan unchanged. New `zoom`/`yaw` state in `__tl`.
+- **Order semantics**: right-click/tap ground always MOVES every unit (formation grid spread for
+  groups); **Attack mode (A / Attack button) + tap = attack-move**, for artillery a **fire mission**
+  (with weapon-range ring under the cursor), for FPV a kamikaze dive. Mode hint line under the
+  buttons; contextual order bar hides job buttons unless an engineer/infantry selection can use
+  them. Stuck detector cancels blocked orders with a toast instead of freezing.
+- Touch selection: drag box, tap, double-tap same type (existing) — verified via real touch events
+  in the new `tools/webtest_ipad.py` (1024×768 mobile emulation: boot → tap DEPLOY → drag-select →
+  tap rotate button (yaw changes) → tap Attack → mode switches).
+- HUD label: `VP a:b  ZONES a:b`.
+
+### Combat fixes
+- `_reach_against` now respects the close-range AP-vs-infantry caps of `_w_should_use`: tanks and
+  IFVs close to an effective distance instead of halting at ATGM/main-gun range and never firing
+  (duel deadlock: rifle vs tank and AT vs tank were draws). `tests/duel_matrix.gd` (new): rifle/rifle
+  resolves, rifle/tank (tank), AT/tank (AT), tank/tank, IFV/rifle all resolve.
+- Tank coax MG ammo cost 0.5 → 0.15 so a tank can actually finish an infantry squad with 24 ammo.
+- New `unit.status_text()` (PINNED/SUPPRESSED/BLOCKED/NO FUEL/NO AMMO/GARRISON/IN COVER).
+
+### Tests & verification
+- `selftest` 220/220 (`M0` artillery order semantics, `M1` zones VP/capture/bonus/vehicle-block,
+  formation spread, camera rotate/zoom helpers; world-size/town/rail tests updated for 256).
+- `tests/mapcheck.gd` 150 checks 0 failed (new), `tests/duel_matrix.gd` 5/5 resolved (new).
+- `soak_matrix` 2 min: Easy vp 0:21 / Normal 0:0 (first wave still marching) / Hard vp 0:6 at
+  1:59 — no early VP blowouts, idle Easy loses on zone control only after several minutes.
+- Browser: `webtest.py`, `webtest_persist.py`, `webtest_ipad.py` (new) run against Pages.
+
 ## Controls
 
 Desktop: `WASD`/edge pan · wheel zoom · left-drag box select · right-click order

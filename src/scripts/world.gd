@@ -27,6 +27,7 @@ var smokes_ref: Array = []
 var pontoon_t: Dictionary = {}
 var pontoon_team: Dictionary = {}
 var towns: Array = []
+var zones: Array = []
 var astar := AStarGrid2D.new()
 var astar_veh := AStarGrid2D.new()
 var base_layer := TileMapLayer.new()
@@ -495,6 +496,14 @@ func _trench_kind(cx: int, cy: int) -> String:
 	var r: bool = strct_at(cx + 1, cy) == Data.S_TRENCH
 	var u: bool = strct_at(cx, cy - 1) == Data.S_TRENCH
 	var d: bool = strct_at(cx, cy + 1) == Data.S_TRENCH
+	if l and u:
+		return "trench_lu"
+	if r and u:
+		return "trench_ru"
+	if l and d:
+		return "trench_ld"
+	if r and d:
+		return "trench_rd"
 	if l and r:
 		return "trench_lr"
 	if r:
@@ -511,6 +520,14 @@ func _rail_kind(cx: int, cy: int) -> String:
 	var r: bool = strct_at(cx + 1, cy) == Data.S_RAIL
 	var u: bool = strct_at(cx, cy - 1) == Data.S_RAIL
 	var d: bool = strct_at(cx, cy + 1) == Data.S_RAIL
+	if l and u:
+		return "rail_lu"
+	if r and u:
+		return "rail_ru"
+	if l and d:
+		return "rail_ld"
+	if r and d:
+		return "rail_rd"
 	if (u or d) and not (l or r):
 		return "rail_v"
 	return "rail"
@@ -647,6 +664,10 @@ func capture_building(b: BuildingScript, team: int) -> void:
 
 # ------------------------------------------------------------ generation
 
+func _sc(v: float) -> int:
+	return int(round(v * float(MAPW) / 192.0))
+
+
 func generate(map_id_: String = "valley", map_seed_: int = 0) -> void:
 	map_id = map_id_
 	map_seed = map_seed_
@@ -661,56 +682,88 @@ func generate(map_id_: String = "valley", map_seed_: int = 0) -> void:
 	bridge_hp.clear()
 	bridge_sites.clear()
 	towns.clear()
+	zones.clear()
 	buildings.clear()
+	var k: float = float(MAPW) / 192.0
 
-	# fields and mud patches
-	for i in 26:
-		_blob(_rng.randi_range(8, MAPW - 8), _rng.randi_range(8, MAPH - 8), _rng.randi_range(5, 11), Data.G_FIELD)
-	for i in 14:
-		_blob(_rng.randi_range(6, MAPW - 6), _rng.randi_range(6, MAPH - 6), _rng.randi_range(2, 5), Data.G_MUD)
+	# fields and mud patches (denser on the larger map)
+	for i in 84:
+		_blob(_rng.randi_range(8, MAPW - 8), _rng.randi_range(8, MAPH - 8), _rng.randi_range(_sc(5), _sc(12)), Data.G_FIELD)
+	for i in 30:
+		_blob(_rng.randi_range(6, MAPW - 6), _rng.randi_range(6, MAPH - 6), _rng.randi_range(2, _sc(5)), Data.G_MUD)
 
 	# river down the middle
 	var river_half: int = 4 if map_id == "river" else 2
 	for y in MAPH:
-		var rivx: int = int(92.0 + 9.0 * sin(float(y) * 0.07) + 3.0 * sin(float(y) * 0.21))
+		var rivx: int = _sc(92.0) + int(k * (9.0 * sin(float(y) / k * 0.07) + 3.0 * sin(float(y) / k * 0.21)))
 		for dx in range(-river_half, river_half + 1):
 			if in_bounds(rivx + dx, y):
 				ground[idx(rivx + dx, y)] = Data.G_WATER
 
 	# forests, away from bases, towns and the river
-	for i in (22 if map_id == "city" else 40):
+	var town_spots: Array = [[118.0, 100.0, 22.0], [54.0, 148.0, 17.0], [62.0, 58.0, 16.0]]
+	for i in (48 if map_id == "city" else 92):
 		var fx: int = _rng.randi_range(6, MAPW - 6)
 		var fy: int = _rng.randi_range(6, MAPH - 6)
-		if _dist(fx, fy, 12, 142) < 16 or _dist(fx, fy, 180, 28) < 16 or _dist(fx, fy, 118, 100) < 20 or _dist(fx, fy, 54, 148) < 17:
+		var bad: bool = _dist(fx, fy, _sc(12), _sc(142)) < _sc(16) or _dist(fx, fy, _sc(180), _sc(28)) < _sc(16)
+		for ts in town_spots:
+			if _dist(fx, fy, _sc(float(ts[0])), _sc(float(ts[1]))) < _sc(float(ts[2])) + 2:
+				bad = true
+		if bad:
 			continue
-		if absf(float(fx) - (92.0 + 9.0 * sin(float(fy) * 0.07))) < 11.0:
+		if absf(float(fx) - (float(_sc(92.0)) + k * 9.0 * sin(float(fy) / k * 0.07))) < 11.0 * k:
 			continue
-		_blob(fx, fy, _rng.randi_range(3, 8), Data.G_FOREST)
+		_blob(fx, fy, _rng.randi_range(_sc(3), _sc(8)), Data.G_FOREST)
 
-	# two towns
-	_blob(118, 100, 22 if map_id == "city" else 15, Data.G_TOWN)
-	_blob(54, 148, 12, Data.G_TOWN)
+	# three towns
+	_blob(_sc(118), _sc(100), _sc(22) if map_id == "city" else _sc(16), Data.G_TOWN)
+	_blob(_sc(54), _sc(148), _sc(12), Data.G_TOWN)
+	_blob(_sc(62), _sc(58), _sc(12), Data.G_TOWN)
 
-	# roads (with bridges over water)
-	_road_h(100, 4, 188)
-	_road_h(52, 4, 188)
-	_road_h(148, 20, 150)
-	_road_v(118, 88, 150)
-	_road_v(54, 100, 148)
-	_road_v(12, 52, 146)
-	_road_v(180, 28, 52)
+	# roads (bridges are built automatically where roads cross water)
+	_road_h(_sc(100), _sc(4), _sc(188))
+	_road_h(_sc(52), _sc(4), _sc(188))
+	_road_h(_sc(148), _sc(20), _sc(150))
+	_road_h(_sc(58), _sc(44), _sc(100))
+	_road_v(_sc(118), _sc(88), _sc(150))
+	_road_v(_sc(54), _sc(100), _sc(150))
+	_road_v(_sc(62), _sc(42), _sc(142))
+	_road_v(_sc(12), _sc(52), _sc(146))
+	_road_v(_sc(180), _sc(28), _sc(52))
 
 	# bases cleared
-	_clear_circle(12, 142, 12)
-	_clear_circle(180, 28, 12)
+	_clear_circle(_sc(12), _sc(142), _sc(12))
+	_clear_circle(_sc(180), _sc(28), _sc(12))
 
 	# high ground (hills): vision + sniper range bonus
-	for i in 12:
+	for i in 16:
 		var hx: int = _rng.randi_range(8, MAPW - 8)
 		var hy: int = _rng.randi_range(8, MAPH - 8)
-		if _dist(hx, hy, 12, 142) < 16 or _dist(hx, hy, 180, 28) < 16:
+		if _dist(hx, hy, _sc(12), _sc(142)) < _sc(16) or _dist(hx, hy, _sc(180), _sc(28)) < _sc(16):
 			continue
-		_hill_blob(hx, hy, _rng.randi_range(4, 8))
+		_hill_blob(hx, hy, _rng.randi_range(_sc(4), _sc(8)))
+
+	# planned rail runs; corridor is flattened and cleared BEFORE painting
+	var rails: Array = [
+		[_sc(10) + 4, _sc(142), _sc(24), _sc(142)],
+		[_sc(24), _sc(142), _sc(24), _sc(94)],
+		[_sc(24), _sc(94), _sc(39), _sc(94)],
+		[_sc(177), _sc(28), _sc(158), _sc(28)],
+		[_sc(158), _sc(28), _sc(158), _sc(58)],
+		[_sc(158), _sc(58), _sc(153), _sc(58)],
+	]
+	var rail_cells: Array = []
+	for seg in rails:
+		for c in _rail_line(Vector2i(int(seg[0]), int(seg[1])), Vector2i(int(seg[2]), int(seg[3]))):
+			rail_cells.append(c)
+	for c in rail_cells:
+		for dy in range(-2, 3):
+			for dx in range(-2, 3):
+				if in_bounds(c.x + dx, c.y + dy):
+					var i3: int = idx(c.x + dx, c.y + dy)
+					elev[i3] = 0
+					if absi(dx) + absi(dy) <= 1 and ground[i3] == Data.G_FOREST:
+						ground[i3] = Data.G_GRASS
 
 	_sync_all()
 	paint()
@@ -722,66 +775,48 @@ func generate(map_id_: String = "valley", map_seed_: int = 0) -> void:
 				bridge_hp[idx(x, y)] = 230.0
 				bridge_sites.append(Vector2i(x, y))
 
-	# pre-laid rail from each HQ toward its forward station
-	for c in _rail_line(Vector2i(14, 142), Vector2i(24, 142)):
-		_force_rail(c)
-	for c in _rail_line(Vector2i(24, 142), Vector2i(24, 94)):
-		_force_rail(c)
-	for c in _rail_line(Vector2i(24, 94), Vector2i(39, 94)):
-		_force_rail(c)
-	for c in _rail_line(Vector2i(177, 28), Vector2i(158, 28)):
-		_force_rail(c)
-	for c in _rail_line(Vector2i(158, 28), Vector2i(158, 58)):
-		_force_rail(c)
-	for c in _rail_line(Vector2i(158, 58), Vector2i(153, 58)):
+	# pre-laid rail from each HQ toward its forward station (corners via corner tiles)
+	for c in rail_cells:
 		_force_rail(c)
 
 	# HQs
-	add_building("hq", 10, 140, Data.NATO)
-	add_building("hq", 178, 26, Data.OPFOR)
+	add_building("hq", _sc(10), _sc(140), Data.NATO)
+	add_building("hq", _sc(178), _sc(26), Data.OPFOR)
 
 	# strategic buildings
-	_place("oil", 26, 122, -1)
-	_place("oil", 18, 108, -1)
-	_place("oil", 34, 134, -1)
-	_place("oil", 44, 164, -1)
-	_place("oil", 148, 74, -1)
-	_place("oil", 158, 62, -1)
-	_place("oil", 142, 86, -1)
-	_place("oil", 166, 70, -1)
-	_place("factory", 32, 118, -1)
-	_place("factory", 60, 84, -1)
-	_place("factory", 156, 60, -1)
-	_place("factory", 132, 72, -1)
-	_place("station", 40, 93, -1)
-	_place("station", 150, 57, -1)
-	_place("station", 70, 152, -1)
-	_place("station", 132, 104, -1)
-	# bunkers guarding the three bridge approaches
-	_place("bunker", 72, 48, -1)
-	_place("bunker", 92, 48, -1)
-	_place("bunker", 88, 104, -1)
-	_place("bunker", 104, 104, -1)
-	_place("bunker", 68, 144, -1)
-	_place("bunker", 88, 144, -1)
+	for o in [[26, 122], [18, 108], [34, 134], [44, 164], [148, 74], [158, 62], [142, 86], [166, 70], [70, 122], [96, 74], [126, 70], [138, 130]]:
+		_place("oil", _sc(float(o[0])), _sc(float(o[1])), -1)
+	for fc in [[32, 118], [60, 84], [156, 60], [132, 72], [48, 62], [112, 122]]:
+		_place("factory", _sc(float(fc[0])), _sc(float(fc[1])), -1)
+	for st in [[40, 93], [150, 57], [70, 152], [132, 104], [88, 116], [96, 62]]:
+		_place("station", _sc(float(st[0])), _sc(float(st[1])), -1)
+	for bk in [[72, 48], [92, 48], [88, 104], [104, 104], [68, 144], [88, 144], [58, 64], [78, 64], [56, 52], [80, 52]]:
+		_place("bunker", _sc(float(bk[0])), _sc(float(bk[1])), -1)
 
 	# towns: houses claim the town
-	_town(0, "ALDENHOF", 118, 100, 22 if map_id == "city" else 15, 34 if map_id == "city" else 16)
-	_town(1, "STEINBACH", 54, 148, 12, 10)
+	_town(0, "ALDENHOF", _sc(118), _sc(100), _sc(22) if map_id == "city" else _sc(16), int(round((34.0 if map_id == "city" else 16.0) * 1.5)))
+	_town(1, "STEINBACH", _sc(54), _sc(148), _sc(12), int(round(10.0 * 1.5)))
+	_town(2, "NEUDORF", _sc(62), _sc(58), _sc(12), int(round(10.0 * 1.5)))
 
-	# river map: the southern crossing is washed out, only the two northern bridges remain
+	# connected trench lines guarding town approaches (no loose single blocks)
+	_place_trench_segment(_sc(104), _sc(112), _sc(132), _sc(112))
+	_place_trench_segment(_sc(46), _sc(158), _sc(64), _sc(158))
+	_place_trench_segment(_sc(52), _sc(66), _sc(72), _sc(66))
+	_place_trench_segment(_sc(150), _sc(88), _sc(168), _sc(88))
+
+	# river map: the southern crossing is washed out, only the northern bridges remain
 	if map_id == "river":
 		for y in MAPH:
 			for x in MAPW:
-				if strct[idx(x, y)] == Data.S_BRIDGE and absi(y - 148) <= 3:
+				if strct[idx(x, y)] == Data.S_BRIDGE and absi(y - _sc(148)) <= 4:
 					strct[idx(x, y)] = Data.S_NONE
 		_sync_all()
 		paint()
 
 	# guarantee HQ-to-HQ connectivity
-	if astar.get_id_path(Vector2i(12, 142), Vector2i(180, 28)).is_empty():
-		for x in range(14, 178):
-			var cy: int = int(lerpf(142.0, 28.0, float(x - 14) / 164.0))
+	if astar.get_id_path(Vector2i(_sc(12), _sc(142)), Vector2i(_sc(180), _sc(28))).is_empty():
+		for x in range(_sc(14), _sc(178)):
+			var cy: int = int(lerpf(float(_sc(142)), float(_sc(28)), float(x - _sc(14)) / float(_sc(164))))
 			for dy in range(-2, 3):
 				if in_bounds(x, cy + dy):
 					var i2: int = idx(x, cy + dy)
@@ -790,6 +825,55 @@ func generate(map_id_: String = "valley", map_seed_: int = 0) -> void:
 						_sync_cell(x, cy + dy)
 		paint()
 
+	_build_zones()
+
+
+func _place_trench_segment(x0: int, y0: int, x1: int, y1: int) -> void:
+	var cur := Vector2i(x0, y0)
+	var tgt := Vector2i(x1, y1)
+	var run: Array = []
+	var best: Array = []
+	var guard: int = 0
+	while guard < 400:
+		guard += 1
+		var okc: bool = in_bounds(cur.x, cur.y) and elev[idx(cur.x, cur.y)] == 0 and strct[idx(cur.x, cur.y)] == Data.S_NONE and bi[idx(cur.x, cur.y)] == 0 and ground[idx(cur.x, cur.y)] != Data.G_WATER
+		if okc:
+			run.append(cur)
+			if run.size() > best.size():
+				best = run.duplicate()
+		else:
+			run.clear()
+		if cur == tgt:
+			break
+		if cur.x != tgt.x:
+			cur.x += signi(tgt.x - cur.x)
+		elif cur.y != tgt.y:
+			cur.y += signi(tgt.y - cur.y)
+	if best.size() >= 5:
+		for c2 in best:
+			set_trench(c2.x, c2.y)
+
+func _build_zones() -> void:
+	zones.clear()
+	var groups: Array = [[], [], []]
+	for c in bridge_sites:
+		if strct[idx(c.x, c.y)] != Data.S_BRIDGE:
+			continue
+		var gi: int = clampi(int(float(c.y) / float(MAPH) * 3.0), 0, 2)
+		groups[gi].append(c)
+	var bnames: Array = ["NORTH BRIDGE", "CENTER BRIDGE", "SOUTH BRIDGE"]
+	for gi in 3:
+		var gc: Array = groups[gi]
+		if gc.is_empty():
+			continue
+		var midc: Vector2i = gc[int(gc.size() / 2)]
+		var ctr: Vector2 = tile_center(midc)
+		if is_solid_cell(cell_of(ctr)):
+			ctr = nearest_free_point(ctr)
+		zones.append({"id": zones.size(), "name": str(bnames[gi]), "center": ctr, "radius": 340.0, "key": gi == 1, "owner": -1, "prog": 0.0, "prog_team": -1})
+	for ti in towns.size():
+		var t: Dictionary = towns[ti]
+		zones.append({"id": zones.size(), "name": str(t["name"]), "center": tile_center(Vector2i(int(t["cx"]), int(t["cy"]))), "radius": maxf(320.0, float(int(t["r"])) * float(TS) * 0.85), "key": ti == 0, "owner": -1, "prog": 0.0, "prog_team": -1})
 
 func _town(ti: int, tname: String, cx: int, cy: int, r: int, n_houses: int) -> void:
 	var t: Dictionary = {"id": ti, "name": tname, "cx": cx, "cy": cy, "r": r, "houses": []}

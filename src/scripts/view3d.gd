@@ -7,7 +7,7 @@ const Art = preload("res://scripts/art.gd")
 
 const TS := 32.0
 const HU := Data.ELEV_UNIT
-const CHUNK := 24
+const CHUNK := 44
 const BASE_DIST := 36.0
 const PITCH_DEG := -50.0
 const FOV := 40.0
@@ -56,6 +56,17 @@ func _ready() -> void:
 	sun.directional_shadow_max_distance = 95.0
 	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
 	add_child(sun)
+	# ground skirt: hides the void beyond the map edge
+	var skirt := MeshInstance3D.new()
+	var pm := PlaneMesh.new()
+	pm.size = Vector2(900.0, 900.0)
+	skirt.mesh = pm
+	var smat := StandardMaterial3D.new()
+	smat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	smat.albedo_color = Color(0.13, 0.17, 0.11)
+	skirt.material_override = smat
+	skirt.position = Vector3(float(Data.MAPW) * 0.5, -0.6, float(Data.MAPH) * 0.5)
+	add_child(skirt)
 
 	var we := WorldEnvironment.new()
 	var env := Environment.new()

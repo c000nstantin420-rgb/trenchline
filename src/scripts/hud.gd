@@ -280,7 +280,7 @@ class GoalsPanel extends Control:
 			for st in steps:
 				if bool(st["done"]):
 					done_n += 1
-			draw_string(f, Vector2(10, 18), "OBJECTIVE  %d/%d" % [done_n + 1, steps.size()], HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(0.55, 0.88, 1.0))
+			draw_string(f, Vector2(10, 18), "OBJECTIVE  %d/%d" % [ti + 1, steps.size()], HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(0.55, 0.88, 1.0))
 			var cur: Dictionary = steps[ti]
 			draw_string(f, Vector2(10, 42), str(cur["title"]), HORIZONTAL_ALIGNMENT_LEFT, -1, 15, Color(0.95, 0.97, 1.0))
 			draw_string(f, Vector2(10, 62), str(cur["hint"]), HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color(0.78, 0.85, 0.9))
@@ -601,9 +601,9 @@ func _buildToasts() -> void:
 	toast_box = VBoxContainer.new()
 	toast_box.anchor_left = 0.5
 	toast_box.anchor_right = 0.5
-	toast_box.offset_left = -300.0
-	toast_box.offset_right = 300.0
-	toast_box.offset_top = 48.0
+	toast_box.offset_left = 0.0
+	toast_box.offset_right = 500.0
+	toast_box.offset_top = 46.0
 	toast_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	toast_box.alignment = BoxContainer.ALIGNMENT_BEGIN
 	_root.add_child(toast_box)
@@ -658,7 +658,7 @@ func _buildMenu() -> void:
 	left.add_theme_constant_override("separation", 4)
 	cols.add_child(left)
 	left.add_child(_lbl("OBJECTIVE", 14, Color(1.0, 0.82, 0.45)))
-	var lt := _lbl("You command NATO against the OPFOR on a 256×256 map. Win by reaching 100 VP\n(hold the 6 named ZONES: bridges and towns; key zones pay more) or by\ndestroying / capturing the enemy HQ.\n\n• Vehicles burn fuel and finite ammo, squads carry limited rounds, drones run\n  on battery — rearm while stationary at depots/trucks. Light fog hides enemy\n  movement unless your units, snipers or drones see it.\n• Snipers/AT teams stay concealed until they fire; hills boost vision and\n  reach; forests hide from drones; towns are house-to-house; garrisons hold.\n• Engineers: trenches, bridges, mines, depots, bunkers, rail, demolitions.\n• Artillery: right-click MOVES it; Attack mode (A) + tap ground = fire mission.\n  It needs a spotter; FPV drones strike vehicles one-way; AA shoots drones.\n• Camera: Q/E or \u27F2\u27F3 buttons rotate, Z/C pitch, wheel/pinch zoom, 2-finger twist rotates.", 11, Color(0.74, 0.81, 0.87))
+	var lt := _lbl("You command NATO against the OPFOR on a 256×256 map. Win by reaching 100 VP\n(hold the 6 named ZONES: bridges and towns; key zones pay more) or by\ndestroying / capturing the enemy HQ.\n\n• Vehicles burn fuel and finite ammo, squads carry limited rounds, drones run\n  on battery — rearm while stationary at depots/trucks. Light fog hides enemy\n  movement unless your units, snipers or drones see it.\n• Snipers/AT teams stay concealed until they fire; hills boost vision and\n  reach; forests hide from drones; towns are house-to-house; garrisons hold.\n• Engineers: trenches, bridges, mines, depots, bunkers, rail, demolitions.\n• Artillery: right-click MOVES it; Attack mode (A) + tap ground = fire mission.\n  It needs a spotter; FPV drones strike vehicles one-way; AA shoots drones.\n• Camera: Q/E keys or the < > buttons above the minimap rotate, Z/C pitch, wheel/pinch zoom, two-finger twist rotates.", 11, Color(0.74, 0.81, 0.87))
 	left.add_child(lt)
 	var right := VBoxContainer.new()
 	right.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -1106,7 +1106,7 @@ func _process(delta: float) -> void:
 
 func _mode_text() -> String:
 	if game.mode == "":
-		return "Right-click / tap ground = MOVE   ·   A = ATTACK / FIRE MISSION mode   ·   Q/E or \u27F2\u27F3 rotate camera"
+		return "Tap / right-click = MOVE  ·  A = ATTACK / FIRE  ·  Q/E rotate"
 	match game.mode:
 		"attack_move":
 			return "MODE: ATTACK / FIRE MISSION — tap the target area (right-click cancels)"
@@ -1194,7 +1194,7 @@ func _on_state_changed() -> void:
 		build_open = false
 
 func _buildCamButtons() -> void:
-	var defs: Array = [["rot_l", "\u27F2", -170.0, -126.0], ["rot_r", "\u27F3", -124.0, -80.0], ["zin", "+", -78.0, -44.0], ["zout", "\u2212", -42.0, -8.0]]
+	var defs: Array = [["rot_l", "<", -170.0, -126.0], ["rot_r", ">", -124.0, -80.0], ["zin", "+", -78.0, -44.0], ["zout", "-", -42.0, -8.0]]
 	for d in defs:
 		var b := Button.new()
 		b.text = str(d[1])

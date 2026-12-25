@@ -419,8 +419,6 @@ func _spawn_vanguard(op_hq, nato_hq) -> void:
 
 
 func spawn_unit(kind: String, team: int, pos: Vector2):
-	if kind == "tank" and team == 0:
-		tf("tank")
 	var u = UnitScript.new()
 	add_child(u)
 	u.setup(self, kind, team, pos)
@@ -1184,6 +1182,8 @@ func _prod_tick(dt: float) -> void:
 				pos = world.nearest_free_point(hq.position + dir * float(_rng.randf_range(150.0, 230.0)) + dir.rotated(PI * 0.5) * float(_rng.randf_range(-90.0, 90.0)))
 			var u = spawn_unit(id, t, pos)
 			stats["built"][t] += 1
+			if t == 0 and id == "tank":
+				tf("tank")
 			if t == 0:
 				notify(str(Data.UNITS[id]["name"]) + " ready", Color(0.6, 0.9, 1.0))
 				audio.play("capture", Vector2.ZERO, -6.0)

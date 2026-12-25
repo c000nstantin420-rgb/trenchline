@@ -731,9 +731,15 @@ func generate(map_id_: String = "valley", map_seed_: int = 0) -> void:
 	_road_v(_sc(12), _sc(52), _sc(146))
 	_road_v(_sc(180), _sc(28), _sc(52))
 
-	# bases cleared
-	_clear_circle(_sc(12), _sc(142), _sc(12))
-	_clear_circle(_sc(180), _sc(28), _sc(12))
+	# bases cleared (smaller clearing so the surroundings stay interesting) + fields around them
+	_clear_circle(_sc(12), _sc(142), _sc(8))
+	_clear_circle(_sc(180), _sc(28), _sc(8))
+	for bk2 in [[12, 142], [180, 28]]:
+		for ai2 in 6:
+			var ang2: float = float(ai2) / 6.0 * TAU + 0.4
+			var bx: int = _sc(float(bk2[0])) + int(cos(ang2) * float(_sc(15)))
+			var by: int = _sc(float(bk2[1])) + int(sin(ang2) * float(_sc(15)))
+			_blob(bx, by, _sc(3), Data.G_FIELD)
 
 	# high ground (hills): vision + sniper range bonus
 	for i in 16:

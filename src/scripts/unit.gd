@@ -800,10 +800,30 @@ func _repair_nearby(dt: float) -> void:
 
 
 func _work_point(c: Vector2i) -> Vector2:
-	var p: Vector2 = game.world.tile_center(c)
-	if game.world.is_solid_cell(c):
-		return game.world.nearest_free_point(p)
-	return p
+	var w = game.world
+	var p: Vector2 = w.tile_center(c)
+	if not w.is_solid_cell(c):
+		return p
+	# solid target (water / structure): work from the nearest walkable tile on OUR side
+	var best: Vector2 = w.nearest_free_point(p)
+	var best_d: float = position.distance_to(best)
+	for r in range(1, 4):
+		for dy in range(-r, r + 1):
+			for dx in range(-r, r + 1):
+				if absi(dx) != r and absi(dy) != r:
+					continue
+				var nx: int = c.x + dx
+				var ny: int = c.y + dy
+				if not w.in_bounds(nx, ny):
+					continue
+				if w.solid[ny * Data.MAPW + nx] != 0:
+					continue
+				var q: Vector2 = w.tile_center(Vector2i(nx, ny))
+				var dd: float = position.distance_to(q)
+				if dd < best_d:
+					best_d = dd
+					best = q
+	return best
 
 
 func _build_stand_point(bkind: String, c: Vector2i) -> Vector2:
@@ -839,7 +859,7 @@ func _tick_work(dt: float) -> void:
 		_clear_order()
 		return
 	var c: Vector2i = cells[i]
-	if not game.work_cell_ok(job, c):
+	if not game.work_cell_ok(job, c, team):
 		order["i"] = i + 1
 		order["prog"] = 0.0
 		_work_paid = false
@@ -1314,6 +1334,12 @@ func _fire_arty(w: Dictionary, pos: Vector2) -> void:
 func take_damage(dmg: float, ap: float, from_pos: Vector2, dtype: String, g) -> float:
 	if not alive:
 		return 0.0
+	# Hard tier: veteran OPFOR (deal +22 %, take -18 %)
+	if game != null and int(game.ai_level) >= 2:
+		if team == 1:
+			dmg *= 0.82
+		elif team == 0:
+			dmg *= 1.22
 	if garrison != null and dtype != "inside":
 		garrison.take_damage(dmg, g)
 		return 0.0

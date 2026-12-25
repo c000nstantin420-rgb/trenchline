@@ -685,7 +685,7 @@ static func minimap_tex(world) -> ImageTexture:
 
 # ============================================================ overlay atlas (transparent decals)
 
-const OVL := {"trench": 0, "trench_l": 1, "trench_r": 2, "trench_lr": 3, "trench_v": 4, "rail": 5, "rail_v": 6, "bridge": 7, "bridge_v": 8, "pontoon": 9, "pontoon_v": 10, "rail_x": 11, "mine": 12}
+const OVL := {"trench": 0, "trench_l": 1, "trench_r": 2, "trench_lr": 3, "trench_v": 4, "rail": 5, "rail_v": 6, "bridge": 7, "bridge_v": 8, "pontoon": 9, "pontoon_v": 10, "rail_x": 11, "mine": 12, "mine_e": 13}
 static var _ovl_tex: ImageTexture = null
 
 
@@ -774,6 +774,18 @@ static func _paint_overlay(img: Image, ox: int, oy: int, name: String) -> void:
 					if xx * xx + yy * yy <= 5:
 						_opx(img, ox, oy, mx + xx, my + yy, ck if (xx + yy) % 2 == 0 else ck.lightened(0.12))
 			_opx(img, ox, oy, mx - 1, my - 1, Color(0.42, 0.45, 0.33))
+	elif name == "mine_e":
+		for k in 3:
+			var mx2: int = 14 + (k % 2) * 6 - 2
+			var my2: int = 11 + int(k / 2) * 9
+			var ck2 := Color(0.27, 0.22, 0.17)
+			for yy in range(-2, 3):
+				for xx in range(-2, 3):
+					if xx * xx + yy * yy <= 5:
+						_opx(img, ox, oy, mx2 + xx, my2 + yy, ck2 if (xx + yy) % 2 == 0 else ck2.lightened(0.15))
+			_opx(img, ox, oy, mx2 - 1, my2 - 1, Color(0.72, 0.22, 0.18))
+			_opx(img, ox, oy, mx2, my2 - 1, Color(0.95, 0.32, 0.24))
+			_opx(img, ox, oy, mx2 + 1, my2, Color(0.62, 0.2, 0.16))
 	elif name == "rail_x":
 		for y in TS:
 			for x in TS:

@@ -389,6 +389,12 @@ func _ovl_name(x: int, y: int) -> String:
 	var w = game.world
 	var i: int = y * Data.MAPW + x
 	var s: int = w.strct[i]
+	if s == Data.S_NONE and w.mines.has(i):
+		if int(w.mines[i]) == 0:
+			return "mine"
+		if (int(w.mines_seen.get(i, 0)) & 1) != 0:
+			return "mine_e"
+		return ""
 	if s == Data.S_TRENCH:
 		return w._trench_kind(x, y)
 	if s == Data.S_RAIL:

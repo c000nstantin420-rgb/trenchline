@@ -621,7 +621,7 @@ func _buildMenu() -> void:
 	var sp := Control.new()
 	sp.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	head.add_child(sp)
-	var ver := _lbl("v0.7.0 · Godot 4.7 · Web · 3D", 12, Color(0.45, 0.52, 0.58))
+	var ver := _lbl("v0.8.0 · Godot 4.7 · Web · 3D", 12, Color(0.45, 0.52, 0.58))
 	ver.size_flags_vertical = Control.SIZE_SHRINK_END
 	head.add_child(ver)
 	var sub := _lbl("Modern Warfare RTS — Supply Lines · Trenches · Steel", 13, Color(0.78, 0.85, 0.9))
@@ -1124,11 +1124,11 @@ func _refresh_top() -> void:
 				hn += 1
 				if b.team == 0:
 					h0 += 1
-		lbl_vp.text = "ALDENHOF %d/%d  VP %d:%d" % [h0, hn, int(float(game.vp[0])), int(float(game.vp[1]))]
+		lbl_vp.text = "ALDENHOF %d/%d  VP %d:%d  G %d:%d" % [h0, hn, int(float(game.vp[0])), int(float(game.vp[1])), int(oc[0]), int(oc[1])]
 	elif game.mission == "mission_river":
-		lbl_vp.text = "VP %d:%.0f / %.0f  GROUND %d/%d" % [int(float(game.vp[0])), float(game.vp[1]), float(game.vp_win_value), int(oc[0]), int(oc["total"])]
+		lbl_vp.text = "VP %d:%.0f/%.0f  GROUND %d:%d" % [int(float(game.vp[0])), float(game.vp[1]), float(game.vp_win_value), int(oc[0]), int(oc[1])]
 	else:
-		lbl_vp.text = "VP %d:%d  GROUND %d/%d" % [int(float(game.vp[0])), int(float(game.vp[1])), int(oc[0]), int(oc["total"])]
+		lbl_vp.text = "VP %d:%d  GROUND %d:%d" % [int(float(game.vp[0])), int(float(game.vp[1])), int(oc[0]), int(oc[1])]
 	var ts: int = int(game.time_s)
 	lbl_time.text = "%02d:%02d" % [int(ts / 60), ts % 60]
 

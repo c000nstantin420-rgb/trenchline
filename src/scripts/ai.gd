@@ -30,6 +30,7 @@ var _garrison_t: float = 20.0
 var _cb_t: float = 0.0
 var _pontoon_t: float = 6.0
 var _mines_t: float = 24.0
+var _demine_t: float = 14.0
 
 
 func setup(g, t: int) -> void:
@@ -87,6 +88,7 @@ func _think() -> void:
 	_do_snipers(own, hq)
 	_do_expand(own, hq)
 	_do_pontoon(own, hq)
+	_do_demine(own, hq)
 	_do_bridges(own, hq)
 	_do_waves(own, hq)
 
@@ -362,7 +364,7 @@ func _do_guerrilla(own: Array, hq) -> void:
 				target_pos = e.position
 	if target_unit == null:
 		for b in game.world.buildings:
-			if not b.alive or b.team != team:
+			if not b.alive or b.team != 1 - team:
 				continue
 			if b.cap_fuel + b.cap_ammo <= 0.0:
 				continue
@@ -509,6 +511,33 @@ func _do_pontoon(own: Array, hq) -> void:
 			return
 
 
+func _do_demine(own: Array, hq) -> void:
+	_demine_t -= 1.5
+	if _demine_t > 0.0:
+		return
+	_demine_t = 16.0
+	var w = game.world
+	var front: Vector2 = game.front_point(team)
+	var cells: Array = []
+	for i in w.mines.keys():
+		if int(w.mines[i]) == team:
+			continue
+		if not w.mine_known(int(i), team):
+			continue
+		var c := Vector2i(int(i) % Data.MAPW, int(i / Data.MAPW))
+		if w.tile_center(c).distance_to(front) > 1500.0 and w.tile_center(c).distance_to(hq.position) > 1200.0:
+			continue
+		cells.append(c)
+		if cells.size() >= 4:
+			break
+	if cells.is_empty():
+		return
+	for u in own:
+		if u.kind == "engineer" and str(u.order.get("type", "idle")) in ["idle", "hold"]:
+			u.order_work("demine", cells)
+			return
+
+
 func _find_mine_cells(near: Vector2) -> Array:
 	var w = game.world
 	var base: Vector2i = w.cell_of(near)
@@ -644,6 +673,19 @@ func _do_waves(own: Array, hq) -> void:
 	var hq_pos: Vector2 = hq.position
 	_stage_pos = hq_pos.lerp(_stage_target.position, 0.45)
 	_stage_pos = game.world.nearest_free_point(_stage_pos)
+	# combined arms: bring organic artillery into firing range of the wave objective
+	if _lvl() >= 1:
+		var gdir: Vector2 = (_stage_pos - _stage_target.position).normalized()
+		if gdir.length() < 0.1:
+			gdir = Vector2.RIGHT
+		for u in own:
+			if u.kind in ["howitzer", "mlrs"] and u.garrison == null and str(u.order.get("type", "idle")) in ["idle", "hold", "move"]:
+				var wpn: Dictionary = u.weapons[0] if u.weapons.size() > 0 else {}
+				var rng_w: float = float(wpn.get("range", 900.0)) * 0.85
+				var d_t: float = u.position.distance_to(_stage_target.position)
+				if d_t > rng_w:
+					var fp: Vector2 = game.world.nearest_free_point(_stage_target.position + gdir * rng_w)
+					u.order_move(fp, false)
 	var right: Vector2 = (_stage_target.position - hq_pos).normalized().rotated(PI * 0.5)
 	for i in own.size():
 		var u = own[i]

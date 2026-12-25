@@ -211,6 +211,32 @@ hills, towns, bridges, drones and a logistics-hungry OPFOR commander.
 - **Tests**: K1 pontoon order/build/one-crossing-only, K2 AI mine cells + laid mine, K3 AA locks air
   target and damages it, K4 settings round-trip. Suite: 198 asserts.
 
+## Round 12 — mine detection & AI clearing, VP lead scoring, Hard tuning, persistence proof
+
+- **Mine detection**: `Data.mine_detect(kind, role)` — engineer 78 px, air 66, infantry 48, vehicles 36.
+  `game._update_mine_detection()` runs every 0.25 s and sets per-team bits in `world.mines_seen`;
+  spotted enemy mines draw as red `mine_e` decals (Art.OVL 13) and become deminable
+  (`work_cell_ok("demine", c, team)` checks `world.mine_known`). Spotting fires a toast. AI clears
+  spotted player mines (`ai._do_demine`, engineer, up to 4 cells, 16 s cooldown, near front/HQ).
+- **VP rule rework**: the side holding MORE objectives scores 1 VP/s (2 VP/s above 75 %), ties score
+  nothing (old rule needed >50 % and produced 0:0 stalemates). HUD shows `GROUND a:b`.
+  Matrix 2 min (idle): Easy 0:70, Normal 0:70, Hard 0:75 — an idle player now loses on map control
+  around 2:20; River mission hits its 45 VP cap.
+- **Hard & AI**: contested capture (defenders incl. defending vehicles inside the radius block it),
+  HQ guard rifle inside the capture radius for both sides, HQ capture 18→24 s (kills the 67 s
+  HQ-flip defeat); Hard starts reinforced (+1 tank, +1 IFV), veteran bonus +22 % damage dealt /
+  −18 % taken, aggressive wave/raid timings kept; fixed raid target bug (`b.team != team` picked
+  OWN buildings, so raiders orbited their own HQ); organic howitzer/MLRS now repositions into firing
+  range of the wave objective when out of range. Idle Hard: first kill 26 s, 2 lost / 3 kills at
+  2 min, no early flip.
+- **Job pathing**: `unit._work_point` for solid targets (water/structures) picks the nearest walkable
+  tile on the unit's own side — before, `nearest_free_point` could choose the far bank and engineers
+  stood at the shore forever (also affected player pontoon orders).
+- **Persistence E2E** (`tools/webtest_persist.py`): RES+AI change → reload → kept; MAP change →
+  second reload → kept; reselect MAP → DEPLOY reloads the scene onto the new map and starts.
+- **Tests**: 212 asserts (K1–K4, L1/L2 mine spotting + AI demine, M1 VP lead; start count updated
+  for HQ guard squads). Version 0.8.0.
+
 ## Controls
 
 Desktop: `WASD`/edge pan · wheel zoom · left-drag box select · right-click order
@@ -249,4 +275,4 @@ GitHub Pages with no COOP/COEP headers.
 - `src/scripts/hud.gd` — HUD, minimap, menus
 - `src/scripts/view3d.gd` — 3D terrain/chunk mesh, fog shader, buildings, vehicles, soldiers, trees, camera
 - `src/scripts/fx.gd` — projected overlay & effects (tracers, explosions, bars, ghosts)
-- `src/tests/selftest.gd` — headless rules suite (198 assertions)
+- `src/tests/selftest.gd` — headless rules suite (212 assertions)

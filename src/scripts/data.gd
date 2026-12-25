@@ -117,6 +117,16 @@ static var RES_SCALE: float = 1.0
 
 static func unit_cap() -> int:
 	return int(CAP_SET)
+
+
+static func mine_detect(kind: String, role: String) -> float:
+	if kind == "engineer":
+		return 78.0
+	if role == "air":
+		return 66.0
+	if role == "inf":
+		return 48.0
+	return 36.0
 const MOBILITY := {"tank": "track", "ifv": "track", "truck": "wheel", "howitzer": "wheel", "mlrs": "wheel", "aa": "wheel"}
 
 const UNITS := {
@@ -261,7 +271,7 @@ const BUILD_TABS := [
 const BUILDINGS := {
 	"hq": {
 		"name": "HQ", "w": 4, "h": 4, "hp": 2600.0, "vision": 440.0,
-		"fuel_cap": 2000.0, "ammo_cap": 2000.0, "source": true, "capture": 18.0,
+		"fuel_cap": 2000.0, "ammo_cap": 2000.0, "source": true, "capture": 24.0,
 		"income": {"fuel": 1.4, "ammo": 2.2, "men": 1.5},
 		"cost": {"fuel": 0.0, "ammo": 0.0, "men": 0.0}, "build_time": 0.0, "garrison": false,
 	},

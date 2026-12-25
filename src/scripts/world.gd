@@ -22,6 +22,7 @@ var bridge_sites: Array = []
 var map_id: String = "valley"
 var map_seed: int = 0
 var mines: Dictionary = {}
+var mines_seen: Dictionary = {}
 var smokes_ref: Array = []
 var pontoon_t: Dictionary = {}
 var pontoon_team: Dictionary = {}
@@ -404,7 +405,29 @@ func remove_mine_at(cx: int, cy: int) -> bool:
 	if not mines.has(i):
 		return false
 	mines.erase(i)
+	mines_seen.erase(i)
 	dirty_cells.append(Vector2i(cx, cy))
+	return true
+
+
+func mine_known(i: int, team: int) -> bool:
+	if not mines.has(i):
+		return false
+	if int(mines[i]) == team:
+		return true
+	return (int(mines_seen.get(i, 0)) & (1 << team)) != 0
+
+
+func mark_mine_seen(i: int, team: int) -> bool:
+	if not mines.has(i):
+		return false
+	var bit: int = 1 << team
+	var cur: int = int(mines_seen.get(i, 0))
+	if (cur & bit) != 0:
+		return false
+	mines_seen[i] = cur | bit
+	if team == 0:
+		dirty_cells.append(Vector2i(i % MAPW, int(i / MAPW)))
 	return true
 
 
@@ -629,6 +652,7 @@ func generate(map_id_: String = "valley", map_seed_: int = 0) -> void:
 	map_seed = map_seed_
 	_rng.seed = Data.SEED if map_seed_ == 0 else int(map_seed_)
 	mines.clear()
+	mines_seen.clear()
 	ground.fill(Data.G_GRASS)
 	elev.fill(0)
 	strct.fill(Data.S_NONE)

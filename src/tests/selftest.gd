@@ -140,7 +140,7 @@ func _run() -> void:
 	var nato_hq = game.hq_of(0)
 	var op_hq = game.hq_of(1)
 	ok(nato_hq != null and op_hq != null, "both HQs exist")
-	ok(game.units.filter(func(u): return u.team == 0).size() == 7 and game.units.size() >= 14, "starting forces spawned", str(game.units.size()))
+	ok(game.units.filter(func(u): return u.team == 0).size() >= 8 and game.units.size() >= 16, "starting forces spawned", str(game.units.size()))
 	var path: PackedVector2Array = world.find_path(nato_hq.position, op_hq.position)
 	ok(path.size() > 40, "path NATO HQ -> OPFOR HQ exists", "%d pts" % path.size())
 	var oc0: Dictionary = game.objective_control()
@@ -1082,6 +1082,7 @@ func _run() -> void:
 			game.world.strct[i] = Data.S_NONE
 			k_bridges += 1
 	ok(k_bridges > 0, "bridges removed for pontoon test", str(k_bridges))
+	game.world._sync_all()
 	game.world.pontoon_t.clear()
 	game.world.pontoon_team.clear()
 	var k_ai_hq = game.hq_of(Data.OPFOR)
@@ -1100,8 +1101,6 @@ func _run() -> void:
 	game.ai._do_pontoon([k_eng], k_ai_hq)
 	ok(str(k_eng.order.get("type", "")) == "work" and str(k_eng.order.get("job", "")) == "pontoon", "AI engineer ordered to build a pontoon", str(k_eng.order.get("type", "")) + " " + str(k_eng.order.get("job", "")))
 	ok(k_eng.order.get("cells", []).size() >= 1, "AI pontoon plan lists water cells", str(k_eng.order.get("cells", []).size()))
-	if k_eng.order.get("cells", []).size() >= 1:
-		k_eng.position = world.nearest_free_point(k_eng._work_point(k_eng.order["cells"][0]))
 	ticks(30 * 14)
 	ok(game.world.pontoon_t.size() >= 1, "AI engineer built pontoon cells", str(game.world.pontoon_t.size()))
 	game.ai._pontoon_t = 0.0
@@ -1180,6 +1179,82 @@ func _run() -> void:
 	game.audio.set_muted(bool(k4_old["muted"]))
 	game._persist_test = false
 	DirAccess.remove_absolute(ProjectSettings.globalize_path("user://settings.cfg"))
+
+	# ---------------------------------------------------------- L1. enemy mines hidden until spotted
+	clear_units()
+	var lpt: Vector2 = game.hq_of(Data.OPFOR).position.lerp(game.front_point(Data.OPFOR), 0.28)
+	var lcells: Array = game.ai._find_mine_cells(lpt)
+	ok(lcells.size() >= 1, "found cell for mine detection test")
+	var lc: Vector2i = lcells[0] if lcells.size() >= 1 else Vector2i(170, 30)
+	var li: int = lc.y * Data.MAPW + lc.x
+	world.mines[li] = 1
+	var lctr: Vector2 = world.tile_center(lc)
+	ok(not world.mine_known(li, 0) and not game.work_cell_ok("demine", lc), "enemy mine hidden and not deminable before spotting")
+	ok(game.view3d._ovl_name(lc.x, lc.y) == "", "enemy mine has no overlay until spotted")
+	var lveh = mk("truck", 0, world.nearest_free_point(lctr + Vector2(44, 0)))
+	lveh.position = world.nearest_free_point(lctr + Vector2(44, 0))
+	game._update_mine_detection()
+	ok(not world.mine_known(li, 0), "vehicles do not spot mines at 44 px")
+	var leng = mk("engineer", 0, world.nearest_free_point(lctr + Vector2(0, 56)))
+	leng.position = world.nearest_free_point(lctr + Vector2(0, 56))
+	game._update_mine_detection()
+	ok(world.mine_known(li, 0), "engineer spots the enemy mine within 78 px")
+	ok(game.work_cell_ok("demine", lc), "spotted mine can be demined")
+	ok(game.view3d._ovl_name(lc.x, lc.y) == "mine_e", "spotted enemy mine shows red overlay", str(game.view3d._ovl_name(lc.x, lc.y)))
+
+	# ---------------------------------------------------------- L2. AI clears spotted player mines
+	world.mines[li] = 0
+	world.mines_seen.erase(li)
+	var l_t0: float = game.time_s
+	clear_units()
+	game.pools[1] = {"fuel": 1500.0, "ammo": 1800.0, "men": 600.0}
+	var lai_eng = mk("engineer", 1, world.nearest_free_point(lctr + Vector2(0, 40)))
+	lai_eng.position = world.nearest_free_point(lctr + Vector2(0, 40))
+	game._update_mine_detection()
+	ok(world.mine_known(li, 1), "AI engineer near player mine marks it known to OPFOR")
+	game.time_s = maxf(game.time_s, 100.0)
+	game.ai._demine_t = 0.0
+	game.ai._do_demine([lai_eng], game.hq_of(Data.OPFOR))
+	ok(str(lai_eng.order.get("job", "")) == "demine", "AI engineer ordered to demine", str(lai_eng.order.get("type", "")) + "/" + str(lai_eng.order.get("job", "")))
+	ticks(30 * 6)
+	ok(not world.mines.has(li), "AI cleared the player mine")
+	game.time_s = l_t0
+
+	# ---------------------------------------------------------- M1. victory points: holding the lead scores
+	clear_units()
+	var m_old_state: String = game.state
+	var m_old_mission: String = game.mission
+	var m_old_win: float = game.vp_win_value
+	var m_old_vp: Array = game.vp.duplicate()
+	var m_old_w: int = game.winner
+	var m_b = null
+	for b in world.buildings:
+		if b.alive and b.kind == "oil" and b.team < 0:
+			m_b = b
+			break
+	ok(m_b != null, "found neutral oil derrick for VP lead test")
+	game.state = "play"
+	game.mission = "skirmish"
+	game.vp_win_value = 100.0
+	game.vp = [0.0, 0.0]
+	game.winner = -1
+	m_b.team = 0
+	game._vp_step(1.0)
+	ok(is_equal_approx(float(game.vp[0]), 1.0) and is_equal_approx(float(game.vp[1]), 0.0), "leading side scores 1 VP/s, trailing side none", "%.1f:%.1f" % [float(game.vp[0]), float(game.vp[1])])
+	m_b.team = 1
+	game.vp = [0.0, 0.0]
+	game._vp_step(1.0)
+	ok(is_equal_approx(float(game.vp[1]), 1.0) and is_equal_approx(float(game.vp[0]), 0.0), "VP lead flips with ownership", "%.1f:%.1f" % [float(game.vp[0]), float(game.vp[1])])
+	game.vp = [0.0, 0.0]
+	m_b.team = -1
+	game._vp_step(1.0)
+	ok(is_equal_approx(float(game.vp[0]), 0.0) and is_equal_approx(float(game.vp[1]), 0.0), "tied objectives score nothing")
+	m_b.team = -1
+	game.state = m_old_state
+	game.mission = m_old_mission
+	game.vp_win_value = m_old_win
+	game.vp = m_old_vp
+	game.winner = m_old_w
 
 	# ---------------------------------------------------------- 20. victory points
 	clear_units()

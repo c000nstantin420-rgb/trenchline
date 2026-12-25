@@ -94,6 +94,7 @@ var _supply_acc: float = 0.0
 var _link_acc: float = 0.0
 var _vis_acc: float = 0.0
 var _no_spotter_t: float = 0.0
+var _mine_acc: float = 0.0
 var _rng := RandomNumberGenerator.new()
 var _touches: Dictionary = {}
 var _touch_center: Vector2 = Vector2.ZERO
@@ -237,6 +238,11 @@ func start_game() -> void:
 		cam_target = nato_hq.position
 	if op_hq != null:
 		_spawn_start(Data.OPFOR, op_hq)
+		if int(ai_level) >= 2:
+			# Hard tier: OPFOR opens with a reinforced armoured group
+			for k in 2:
+				var ek: String = "tank" if k == 0 else "ifv"
+				spawn_unit(ek, Data.OPFOR, world.nearest_free_point(op_hq.position + Vector2(-150.0 - 90.0 * k, 120.0 + 50.0 * k)))
 		_spawn_vanguard(op_hq, nato_hq)
 	_apply_scenario(nato_hq, op_hq)
 	fog.compute(self)
@@ -258,6 +264,8 @@ func _spawn_start(team: int, hq) -> void:
 		var fwd: float = 190.0 + float(i / 3) * 90.0
 		var pos: Vector2 = world.nearest_free_point(hq.position + dir * fwd + right * lateral)
 		spawn_unit(str(roster[i]), team, pos)
+	# HQ guard detail inside the capture radius so the HQ is not flipped unopposed
+	spawn_unit("rifle", team, world.nearest_free_point(hq.position + dir * 62.0 + right * 34.0))
 
 
 func _scenario_banner() -> String:
@@ -448,6 +456,10 @@ func sim_step(dt: float) -> void:
 	_update_arty(dt)
 	_update_nades(dt)
 	_update_smokes(dt)
+	_mine_acc += dt
+	if _mine_acc >= 0.25:
+		_mine_acc = 0.0
+		_update_mine_detection()
 	_pontoon_acc += dt
 	if _pontoon_acc >= 0.25:
 		var pdt: float = _pontoon_acc
@@ -592,6 +604,35 @@ func mine_trigger(cx: int, cy: int) -> void:
 	audio.play("explode", cp, 0.0)
 
 
+func _spot_mine(pos: Vector2, team: int) -> bool:
+	for u in units:
+		if not u.alive or u.team != team:
+			continue
+		if u.position.distance_to(pos) <= Data.mine_detect(u.kind, u.role):
+			return true
+	return false
+
+
+func _update_mine_detection() -> void:
+	if world.mines.is_empty():
+		return
+	var spotted_player: int = 0
+	for i in world.mines.keys():
+		var mteam: int = int(world.mines[i])
+		var mc := Vector2i(int(i) % Data.MAPW, int(i / Data.MAPW))
+		var mpos: Vector2 = world.tile_center(mc)
+		if mteam == 0:
+			if (int(world.mines_seen.get(i, 0)) & 2) == 0 and _spot_mine(mpos, 1):
+				world.mark_mine_seen(int(i), 1)
+		else:
+			if (int(world.mines_seen.get(i, 0)) & 1) == 0 and _spot_mine(mpos, 0):
+				if world.mark_mine_seen(int(i), 0):
+					spotted_player += 1
+	if spotted_player > 0 and state == "play":
+		notify("Enemy minefield spotted — engineers can clear it (N)", Color(1.0, 0.82, 0.45))
+		audio.play("alarm", Vector2.ZERO, -12.0)
+
+
 func _update_smokes(dt: float) -> void:
 	var i: int = smokes.size() - 1
 	while i >= 0:
@@ -674,10 +715,15 @@ func _vp_step(dt: float) -> void:
 	var total: float = float(oc["total"])
 	if total <= 0.0:
 		return
-	for t in 2:
-		if float(oc[t]) > total * 0.5:
-			var rate: float = 2.0 if float(oc[t]) > total * 0.75 else 1.0
-			vp[t] = minf(Data.VP_WIN, float(vp[t]) + rate * dt)
+	# the side holding more objectives scores: 1 VP/s, 2 VP/s while dominating (>75 %)
+	var leader: int = -1
+	if float(oc[0]) > float(oc[1]):
+		leader = 0
+	elif float(oc[1]) > float(oc[0]):
+		leader = 1
+	if leader >= 0:
+		var rate: float = 2.0 if float(oc[leader]) > total * 0.75 else 1.0
+		vp[leader] = minf(vp_win_value, float(vp[leader]) + rate * dt)
 	if float(oc[0]) > 0.0:
 		goal("zone")
 	if float(vp[0]) >= vp_win_value and winner < 0:
@@ -1111,7 +1157,7 @@ func charge_job(team: int, job: String, bkind: String) -> bool:
 	return true
 
 
-func work_cell_ok(job: String, c: Vector2i) -> bool:
+func work_cell_ok(job: String, c: Vector2i, team_for_known: int = 0) -> bool:
 	if not world.in_bounds(c.x, c.y):
 		return false
 	if world.building_at(c) != null:
@@ -1128,7 +1174,8 @@ func work_cell_ok(job: String, c: Vector2i) -> bool:
 		"mines":
 			return s == Data.S_NONE and g != Data.G_WATER and not world.mines.has(c.y * Data.MAPW + c.x)
 		"demine":
-			return world.mines.has(c.y * Data.MAPW + c.x)
+			var mi: int = c.y * Data.MAPW + c.x
+			return world.mines.has(mi) and world.mine_known(mi, team_for_known)
 		"demolish":
 			return s == Data.S_BRIDGE
 	return false
@@ -1505,6 +1552,10 @@ func _capture_tick(dt: float) -> void:
 				continue
 			if b.dist_to(u.position) <= Data.CAPTURE_RADIUS:
 				pres[u.team] = true
+		for u in units:
+			if u.alive and u.role != "inf" and u.garrison == null and u.team == b.team and b.team >= 0:
+				if b.dist_to(u.position) <= Data.CAPTURE_RADIUS + maxf(16.0, float(u.radius)):
+					pres[u.team] = true
 		for u in b.garrison:
 			if is_instance_valid(u) and u.alive:
 				pres[u.team] = true

@@ -180,11 +180,6 @@ func _do_engineers(own: Array, hq) -> void:
 			if line.size() > 0:
 				u.order_work("trench", line)
 			return
-		elif depot != null:
-			var c2: Vector2i = game.world.cell_of(depot.position) + Vector2i(_rng.randi_range(-6, 6), _rng.randi_range(-6, 6))
-			c2 = game.world.nearest_free_cell(c2)
-			u.order_work("trench", [c2])
-			return
 
 
 func _do_bridges(own: Array, hq) -> void:

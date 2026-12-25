@@ -715,15 +715,11 @@ func _vp_step(dt: float) -> void:
 	var total: float = float(oc["total"])
 	if total <= 0.0:
 		return
-	# the side holding more objectives scores: 1 VP/s, 2 VP/s while dominating (>75 %)
-	var leader: int = -1
-	if float(oc[0]) > float(oc[1]):
-		leader = 0
-	elif float(oc[1]) > float(oc[0]):
-		leader = 1
-	if leader >= 0:
-		var rate: float = 2.0 if float(oc[leader]) > total * 0.75 else 1.0
-		vp[leader] = minf(vp_win_value, float(vp[leader]) + rate * dt)
+	# VP: you need a clear majority of all objectives (>50 %); 2 VP/s above 75 %
+	for t in 2:
+		if float(oc[t]) > total * 0.5:
+			var rate: float = 2.0 if float(oc[t]) > total * 0.75 else 1.0
+			vp[t] = minf(vp_win_value, float(vp[t]) + rate * dt)
 	if float(oc[0]) > 0.0:
 		goal("zone")
 	if float(vp[0]) >= vp_win_value and winner < 0:
@@ -1834,16 +1830,17 @@ func _order_at(pos: Vector2, attack_move: bool) -> void:
 			fx.ring(friend.position, friend.radius + 10.0, Color(0.5, 0.95, 0.7), 0.5)
 			audio.play("order", Vector2.ZERO, -8.0)
 			return
-	# ground order
+	# ground order: move for everyone. Artillery fires only in Attack mode (A + click / Attack button),
+	# FPV drones dive only in Attack mode too — plain right-click/tap always repositions.
 	for u in sel:
-		if u.has_arty_weapon() and not attack_move:
+		if attack_move and u.has_arty_weapon():
 			var w0: Dictionary = u._arty_weapon()
 			var mind: float = float(w0.get("min_range", 0.0))
 			if u.position.distance_to(pos) >= mind:
 				u.order_attack_ground(pos)
-			else:
-				u.order_move(pos, false)
-		elif u.kind == "fpv" and not attack_move:
+				continue
+			u.order_move(pos, false)
+		elif attack_move and u.kind == "fpv":
 			u.order_kamikaze(pos)
 		else:
 			u.order_move(pos, attack_move)

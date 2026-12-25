@@ -1220,36 +1220,53 @@ func _run() -> void:
 	ok(not world.mines.has(li), "AI cleared the player mine")
 	game.time_s = l_t0
 
-	# ---------------------------------------------------------- M1. victory points: holding the lead scores
+	# ---------------------------------------------------------- M0. artillery moves on plain click, fires in Attack mode
+	clear_units()
+	var m_how = mk("howitzer", 0, near(Vector2(160, 140)))
+	m_how.position = world.nearest_free_point(near(Vector2(160, 140)))
+	game.sel = [m_how]
+	var m_dest: Vector2 = world.nearest_free_point(m_how.position + Vector2(240, 0))
+	game._order_at(m_dest, false)
+	ok(str(m_how.order.get("type", "")) == "move", "plain right-click/tap moves the howitzer", str(m_how.order.get("type", "")))
+	game._order_at(m_dest + Vector2(200, 0), true)
+	ok(str(m_how.order.get("type", "")) == "attack_ground", "Attack mode + ground click = fire mission", str(m_how.order.get("type", "")))
+	game.sel = []
+
+	# ---------------------------------------------------------- M1. victory points: clear majority required
 	clear_units()
 	var m_old_state: String = game.state
 	var m_old_mission: String = game.mission
 	var m_old_win: float = game.vp_win_value
 	var m_old_vp: Array = game.vp.duplicate()
 	var m_old_w: int = game.winner
-	var m_b = null
+	var m_objs: Array = []
 	for b in world.buildings:
-		if b.alive and b.kind == "oil" and b.team < 0:
-			m_b = b
-			break
-	ok(m_b != null, "found neutral oil derrick for VP lead test")
+		if b.alive and b.kind in ["oil", "factory", "station"]:
+			m_objs.append(b)
+	ok(m_objs.size() >= 16, "enough objective buildings for VP test", str(m_objs.size()))
 	game.state = "play"
 	game.mission = "skirmish"
 	game.vp_win_value = 100.0
 	game.vp = [0.0, 0.0]
 	game.winner = -1
-	m_b.team = 0
+	for k in m_objs.size():
+		m_objs[k].team = 0 if k < 4 else (-1)
 	game._vp_step(1.0)
-	ok(is_equal_approx(float(game.vp[0]), 1.0) and is_equal_approx(float(game.vp[1]), 0.0), "leading side scores 1 VP/s, trailing side none", "%.1f:%.1f" % [float(game.vp[0]), float(game.vp[1])])
-	m_b.team = 1
+	ok(is_equal_approx(float(game.vp[0]), 0.0) and is_equal_approx(float(game.vp[1]), 0.0), "4 of 20 objectives are not a majority — nobody scores", "%.1f:%.1f" % [float(game.vp[0]), float(game.vp[1])])
+	for k in range(4, 11):
+		m_objs[k].team = 0
+	game._vp_step(1.0)
+	ok(is_equal_approx(float(game.vp[0]), 1.0) and is_equal_approx(float(game.vp[1]), 0.0), "11 of 20 objectives (>50 %) score 1 VP/s", "%.1f:%.1f" % [float(game.vp[0]), float(game.vp[1])])
+	for k in range(11, 16):
+		m_objs[k].team = 0
 	game.vp = [0.0, 0.0]
 	game._vp_step(1.0)
-	ok(is_equal_approx(float(game.vp[1]), 1.0) and is_equal_approx(float(game.vp[0]), 0.0), "VP lead flips with ownership", "%.1f:%.1f" % [float(game.vp[0]), float(game.vp[1])])
+	ok(is_equal_approx(float(game.vp[0]), 2.0), "16 of 20 objectives (>75 %) score 2 VP/s", "%.1f" % float(game.vp[0]))
+	for k in m_objs.size():
+		m_objs[k].team = -1
 	game.vp = [0.0, 0.0]
-	m_b.team = -1
 	game._vp_step(1.0)
-	ok(is_equal_approx(float(game.vp[0]), 0.0) and is_equal_approx(float(game.vp[1]), 0.0), "tied objectives score nothing")
-	m_b.team = -1
+	ok(is_equal_approx(float(game.vp[0]), 0.0), "no majority after losing the objectives — scoring stops")
 	game.state = m_old_state
 	game.mission = m_old_mission
 	game.vp_win_value = m_old_win

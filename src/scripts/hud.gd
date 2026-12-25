@@ -621,7 +621,7 @@ func _buildMenu() -> void:
 	var sp := Control.new()
 	sp.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	head.add_child(sp)
-	var ver := _lbl("v0.8.0 · Godot 4.7 · Web · 3D", 12, Color(0.45, 0.52, 0.58))
+	var ver := _lbl("v0.8.1 · Godot 4.7 · Web · 3D", 12, Color(0.45, 0.52, 0.58))
 	ver.size_flags_vertical = Control.SIZE_SHRINK_END
 	head.add_child(ver)
 	var sub := _lbl("Modern Warfare RTS — Supply Lines · Trenches · Steel", 13, Color(0.78, 0.85, 0.9))
@@ -645,7 +645,7 @@ func _buildMenu() -> void:
 	right.add_theme_constant_override("separation", 4)
 	cols.add_child(right)
 	right.add_child(_lbl("CONTROLS", 14, Color(1.0, 0.82, 0.45)))
-	var rt := _lbl("DESKTOP\nWASD/edge — pan · wheel — zoom\nLeft-drag — box select · right-click — order\nA attack-move · H hold · S stop · B build\nT trench · R rail · G bridge · X demolish\nD depot · K bunker · M mines · N demine\nCtrl+1–9 group · 1–9 recall · Space pause\nU smoke · V tank AP/HE · Z/C pitch · Q/E yaw\n\nTOUCH\ndrag select · tap unit · pinch zoom · tap minimap\n\nTIPS\nTruck + right-click own depot = supply route\nArtillery + right-click ground = fire mission\nInfantry + right-click house = garrison", 11, Color(0.74, 0.81, 0.87))
+	var rt := _lbl("DESKTOP\nWASD/edge — pan · wheel — zoom\nLeft-drag — box select · right-click — order\nA attack-move · H hold · S stop · B build\nT trench · R rail · G bridge · X demolish\nD depot · K bunker · M mines · N demine\nCtrl+1–9 group · 1–9 recall · Space pause\nRight-click always moves · A + click = attack/fire miss.\nU smoke · V AP/HE · Z/C pitch · Q/E yaw\n\nTOUCH\ndrag select · tap unit · pinch zoom · tap minimap\n\nTIPS\nTruck + right-click own depot = supply route\nArtillery: Attack (A) + click ground = fire mission\nInfantry + right-click house = garrison", 11, Color(0.74, 0.81, 0.87))
 	right.add_child(rt)
 	var gap := Control.new()
 	gap.custom_minimum_size = Vector2(0, 4)

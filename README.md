@@ -237,6 +237,19 @@ hills, towns, bridges, drones and a logistics-hungry OPFOR commander.
 - **Tests**: 212 asserts (K1–K4, L1/L2 mine spotting + AI demine, M1 VP lead; start count updated
   for HQ guard squads). Version 0.8.0.
 
+## v0.8.1 hotfix — fairness & controls (no more hidden 2:30 losses)
+
+- **VP rule:** reverted the Round-12 "leader scores" rule (it let an expanding AI win 0:97 at 02:27 with
+  zero player contact). Scoring needs a clear majority again: >50 % of all objectives → 1 VP/s,
+  >75 % → 2 VP/s. Winning 4:0 scores nothing.
+- **Artillery move bug:** plain right-click/tap now ALWAYS moves every unit (incl. howitzer/MLRS).
+  Fire missions go through Attack mode: press `A` (or the Attack button), then click the target area.
+  FPV drones likewise only dive in Attack mode. Menu tip + HUD hint updated.
+- **Scattered trench blocks on the map:** the AI engineer's fallback dug endless random single trench
+  tiles around its depot; removed. (Proper connected trench lines: roadmap Phase 2.)
+- Tests: 215/215 (M0 artillery order semantics, M1 majority VP scoring). Version 0.8.1.
+- Roadmap for the full gameplay overhaul: `.hermes/plans/2026-12-25_153130-trenchline-gameplay-overhaul.md`.
+
 ## Controls
 
 Desktop: `WASD`/edge pan · wheel zoom · left-drag box select · right-click order

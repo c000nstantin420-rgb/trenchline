@@ -83,7 +83,7 @@ func _make_terrain_mats() -> void:
 render_mode cull_disabled, diffuse_lambert, specular_disabled;
 uniform sampler2D ground : filter_linear, repeat_disable;
 uniform sampler2D hmap : filter_linear, repeat_disable;
-uniform sampler2D fog3d : filter_linear, repeat_disable;
+uniform sampler2D fog3d : filter_linear_mipmap, repeat_disable;
 varying vec3 wpos;
 varying float rock;
 float h21(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
@@ -114,9 +114,9 @@ void fragment() {
 		t = mix(t, vec3(0.47, 0.49, 0.44), clamp(nw, 0.0, 1.0) * 0.30);
 	}
 	vec3 f = texture(fog3d, uv).rgb;
-	float lit = smoothstep(0.35, 0.9, f.r);
+	float lit = smoothstep(0.42, 0.95, textureLod(fog3d, wpos.xz / 192.0, 1.7).r);
 	float seen = smoothstep(0.0, 0.35, f.g);
-	float shade = mix(0.035, mix(0.5, 1.0, seen), lit);
+	float shade = mix(0.46, mix(0.80, 1.0, seen), lit);
 	ALBEDO = t * COLOR.rgb * shade;
 	ROUGHNESS = 1.0;
 }
@@ -127,14 +127,14 @@ void fragment() {
 	var sh2 := Shader.new()
 	sh2.code = """shader_type spatial;
 render_mode cull_disabled, diffuse_lambert, specular_disabled;
-uniform sampler2D fog3d : filter_linear, repeat_disable;
+uniform sampler2D fog3d : filter_linear_mipmap, repeat_disable;
 varying vec3 wpos;
 void vertex() { wpos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz; }
 void fragment() {
 	vec3 f = texture(fog3d, wpos.xz / 192.0).rgb;
-	float lit = smoothstep(0.35, 0.9, f.r);
+	float lit = smoothstep(0.42, 0.95, textureLod(fog3d, wpos.xz / 192.0, 1.7).r);
 	float seen = smoothstep(0.0, 0.35, f.g);
-	float shade = mix(0.035, mix(0.5, 1.0, seen), lit);
+	float shade = mix(0.42, mix(0.72, 1.0, seen), lit);
 	ALBEDO = COLOR.rgb * shade;
 	ROUGHNESS = 1.0;
 }
@@ -146,16 +146,16 @@ void fragment() {
 	sh3.code = """shader_type spatial;
 render_mode cull_disabled, diffuse_lambert, specular_disabled, blend_mix;
 uniform sampler2D atlas : filter_nearest, repeat_disable;
-uniform sampler2D fog3d : filter_linear, repeat_disable;
+uniform sampler2D fog3d : filter_linear_mipmap, repeat_disable;
 varying vec3 wpos;
 void vertex() { wpos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz; }
 void fragment() {
 	vec4 t = texture(atlas, UV);
 	if (t.a < 0.06) { discard; }
 	vec3 f = texture(fog3d, wpos.xz / 192.0).rgb;
-	float lit = smoothstep(0.35, 0.9, f.r);
+	float lit = smoothstep(0.42, 0.95, textureLod(fog3d, wpos.xz / 192.0, 1.7).r);
 	float seen = smoothstep(0.0, 0.35, f.g);
-	float shade = mix(0.035, mix(0.5, 1.0, seen), lit);
+	float shade = mix(0.46, mix(0.80, 1.0, seen), lit);
 	ALBEDO = t.rgb * shade;
 	ALPHA = t.a;
 	ROUGHNESS = 1.0;
@@ -696,6 +696,7 @@ func _update_fog() -> void:
 		data[i * 4 + 3] = 255
 	fog_img = Image.create_from_data(Data.MAPW, Data.MAPH, false, Image.FORMAT_RGBA8, data)
 	fog_img.resize(Data.MAPW * 2, Data.MAPH * 2, Image.INTERPOLATE_BILINEAR)
+	fog_img.generate_mipmaps()
 	fog_tex.update(fog_img)
 
 

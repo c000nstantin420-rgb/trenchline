@@ -930,6 +930,33 @@ func _run() -> void:
 	ticks(30 * 9)
 	ok(hrt.hp > hhp0 + 2.0, "engineer repairs damaged vehicle in place", "%.1f -> %.1f" % [hhp0, hrt.hp])
 
+	# ---------------------------------------------------------- I1. rearm only while stationary
+	clear_units()
+	game.pools[0] = {"fuel": 1400.0, "ammo": 1800.0, "men": 500.0}
+	var hq_main = hq0()
+	var itank = mk("tank", 0, near(Vector2(60, 40)))
+	itank.position = world.nearest_free_point(hq_main.position + Vector2(90, 20))
+	itank.ammo = 2.0
+	itank.fuel = itank.max_fuel
+	ticks(15)
+	ok(itank.ammo > 3.0, "idle tank rearms near stocked HQ", "ammo %.1f" % itank.ammo)
+	ok(itank.rearm_t > 0.0, "rearm flag set for HUD", "%.2f" % itank.rearm_t)
+	itank.ammo = 2.0
+	itank.order_move(world.nearest_free_point(hq_main.position + Vector2(600, 0)))
+	ticks(30)
+	ok(itank.path_i < itank.path.size() and itank.ammo < 2.5, "moving tank does not rearm", "ammo %.1f" % itank.ammo)
+
+	# ---------------------------------------------------------- I2. recon drone low battery RTB + exhaustion
+	clear_units()
+	var ird = mk("recon", 0, near(Vector2(400, 200)))
+	ird.battery = 11.0
+	ticks(30)
+	ok(str(ird.order.get("type", "")) == "move", "recon drone returns to base on low battery", str(ird.order.get("type", "")))
+	ok(ird._bat_warned, "low battery warning flagged")
+	ird.battery = 0.2
+	ticks(30)
+	ok(not ird.alive, "recon drone lost when battery hits zero")
+
 	# ---------------------------------------------------------- 20. victory points
 	clear_units()
 	for b in world.buildings:

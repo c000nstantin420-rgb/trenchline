@@ -123,7 +123,7 @@ func refresh_tex() -> void:
 		for x in Data.MAPW:
 			var i: int = y * Data.MAPW + x
 			small.set_pixel(x, y, Color(1.0 if vis0[i] != 0 else 0.0, 1.0 if exp0[i] != 0 else 0.0, 1.0 if vis1[i] != 0 else 0.0, 1.0 if exp1[i] != 0 else 0.0))
-			var a: float = 0.0 if vis0[i] != 0 else (0.48 if exp0[i] != 0 else 0.88)
+			var a: float = 0.0 if vis0[i] != 0 else (0.22 if exp0[i] != 0 else 0.55)
 			mini_img.set_pixel(x, y, Color(0.01, 0.02, 0.03, a))
 	var big: Image = small.duplicate()
 	big.resize(Data.MAPW * 2, Data.MAPH * 2, Image.INTERPOLATE_BILINEAR)

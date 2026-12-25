@@ -51,11 +51,14 @@ var stealth: bool = false
 var reveal_t: float = 0.0
 var immobilized_t: float = 0.0
 var order_q: Array = []
+var rearm_t: float = 0.0
+var _ammo_warned: bool = false
+var _fuel_warned: bool = false
+var _bat_warned: bool = false
 var mobility: String = "track"
 var _repath: float = 0.0
 var _truck_dest: Vector2 = Vector2(-1, -1)
 var _moved: bool = false
-var _fuel_warned: bool = false
 var _work_paid: bool = false
 
 var shadow: Sprite2D = null
@@ -510,14 +513,35 @@ func update(dt: float) -> void:
 		return
 	if reveal_t > 0.0:
 		reveal_t = maxf(0.0, reveal_t - dt)
+	if rearm_t > 0.0:
+		rearm_t = maxf(0.0, rearm_t - dt)
 	if max_battery > 0.0:
 		battery -= dt
+		if kind == "recon" and battery < 12.0 and not _bat_warned and battery > 0.0:
+			_bat_warned = true
+			if team == 0:
+				game.notify("Recon drone battery low — returning to base", Color(1.0, 0.85, 0.5))
+				game.fx.float_text(position + Vector2(0, -16.0), "LOW BATTERY", Color(1.0, 0.8, 0.4))
+			var hq = game.hq_of(team)
+			if hq != null and str(order.get("type", "idle")) != "move":
+				order_q.clear()
+				order_move(game.world.nearest_free_point(hq.position + Vector2(0, 56)))
 		if battery <= 0.0:
 			if kind == "fpv":
 				game.kamikaze_explode(self, weapons[0] if weapons.size() > 0 else {})
 			else:
+				if team == 0 and not _bat_warned:
+					game.notify("Drone battery exhausted — lost", Color(1.0, 0.6, 0.4))
 				game.kill_unit_by_battery(self)
 			return
+	if max_fuel > 0.0:
+		if fuel <= 0.0 and not _fuel_warned:
+			_fuel_warned = true
+			if team == 0:
+				game.notify(str(def.get("name", kind)) + " out of fuel — resupply at depot or truck", Color(1.0, 0.65, 0.35))
+				game.fx.float_text(position + Vector2(0, -radius - 14.0), "NO FUEL", Color(1.0, 0.55, 0.3))
+		elif fuel > 2.0:
+			_fuel_warned = false
 	if kind == "truck":
 		_truck_tick(dt)
 	if kind == "engineer":
@@ -1072,7 +1096,12 @@ func _w_ready(i: int, w: Dictionary) -> bool:
 		return false
 	var cost: float = float(w.get("cost", 0.0))
 	if cost > 0.0 and ammo < cost:
+		if team == 0 and not _ammo_warned:
+			_ammo_warned = true
+			game.notify(str(def.get("name", kind)) + " out of ammo — resupply at depot or truck", Color(1.0, 0.7, 0.4))
+			game.fx.float_text(position + Vector2(0, -radius - 14.0), "OUT OF AMMO", Color(1.0, 0.6, 0.35))
 		return false
+	_ammo_warned = false
 	return true
 
 

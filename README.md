@@ -120,6 +120,25 @@ hills, towns, bridges, drones and a logistics-hungry OPFOR commander.
 - **Tech**: adaptive quality (auto-disables shadows when avg fps < 23 for 4 s), GitHub Actions CI
   running the headless selftest on every push (`.github/workflows/ci.yml`).
 
+## Round 9 — ammo realism + light fog
+
+- **Finite ammo everywhere (verified, was mostly in place)**: vehicles fire from a shared ammo pool
+  (`cost` per shot, `_w_ready`), infantry carry per-soldier rounds + grenades, drones have battery.
+- **Rearm only while stationary**: `_supply_tick` skips any ground unit whose path is active; infantry
+  and vehicles top up from stocked buildings/trucks only when standing still (`u.rearm_t = 0.4` flag).
+  Selection cards show a status line: ammo fraction (`12/24`), drone battery seconds (`52s`, orange <12 s),
+  or `REARM` / `NO AMMO` / `NO FUEL`.
+- **Warnings**: once-per-state toasts + floating text when a unit runs out of ammo / fuel; recon drone
+  at <12 s battery announces and auto-returns to HQ (`_bat_warned`, order move to base), dies when empty.
+- **Light fog instead of black map**: terrain/trees/overlay shaders shade unseen area to 0.46/0.42/0.46
+  (explored 0.80, visible 1.0) with fog texture mipmaps (`textureLod(..., 1.7)`) for a soft vision
+  boundary; minimap fog alpha 0.55 unexplored / 0.22 explored.
+- **Enemy movement stays hidden**: units/soldiers still gated by `unit_visible_to` / `soldier_visible_to`
+  (LOS, stealth, forest) — spotted only near your units, snipers or recon drones. Enemy FX now gated too:
+  `_fx_vis(pos)` hides tracers, shell traces, muzzle smoke, explosions, shockwave shake, impacts, arcs
+  and unit-death FX outside player vision (audio still positional).
+- Tests I1/I2: stationary-only rearm, recon low-battery RTB + exhaustion. Suite: 163 asserts.
+
 ## Controls
 
 Desktop: `WASD`/edge pan · wheel zoom · left-drag box select · right-click order
@@ -158,4 +177,4 @@ GitHub Pages with no COOP/COEP headers.
 - `src/scripts/hud.gd` — HUD, minimap, menus
 - `src/scripts/view3d.gd` — 3D terrain/chunk mesh, fog shader, buildings, vehicles, soldiers, trees, camera
 - `src/scripts/fx.gd` — projected overlay & effects (tracers, explosions, bars, ghosts)
-- `src/tests/selftest.gd` — headless rules suite (157 assertions)
+- `src/tests/selftest.gd` — headless rules suite (163 assertions)

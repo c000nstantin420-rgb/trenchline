@@ -203,6 +203,16 @@ class SelPanel extends Control:
 				draw_rect(Rect2(x + 4.0, by, bw, 4.0), Color(0.02, 0.03, 0.04, 0.9))
 				draw_rect(Rect2(x + 4.0, by, bw * clampf(u.battery / u.max_battery, 0.0, 1.0), 4.0), Color(0.85, 0.95, 0.4))
 				by += 6.0
+			if u.max_battery > 0.0:
+				draw_string(f, Vector2(x + 3.0, by + 10.0), "%ds" % int(ceil(u.battery)), HORIZONTAL_ALIGNMENT_LEFT, -1, 9, Color(0.85, 0.95, 0.4) if u.battery > 12.0 else Color(1.0, 0.55, 0.35))
+			elif u.rearm_t > 0.0 and u.kind != "truck":
+				draw_string(f, Vector2(x + 3.0, by + 10.0), "REARM", HORIZONTAL_ALIGNMENT_LEFT, -1, 9, Color(0.55, 0.9, 1.0))
+			elif u.max_ammo > 0.0 and u.ammo < 1.0:
+				draw_string(f, Vector2(x + 3.0, by + 10.0), "NO AMMO", HORIZONTAL_ALIGNMENT_LEFT, -1, 9, Color(1.0, 0.5, 0.35))
+			elif u.max_fuel > 0.0 and u.fuel <= 0.5:
+				draw_string(f, Vector2(x + 3.0, by + 10.0), "NO FUEL", HORIZONTAL_ALIGNMENT_LEFT, -1, 9, Color(1.0, 0.55, 0.35))
+			elif u.role != "inf" and u.max_ammo > 0.0:
+				draw_string(f, Vector2(x + 3.0, by + 10.0), "%d/%d" % [int(u.ammo), int(u.max_ammo)], HORIZONTAL_ALIGNMENT_LEFT, -1, 9, Color(0.62, 0.82, 0.95))
 			if u.kind == "truck" and u.route_target != null:
 				draw_string(f, Vector2(x + 3.0, by + 10.0), "ROUTE", HORIZONTAL_ALIGNMENT_LEFT, -1, 9, Color(0.5, 0.95, 0.7))
 			x += cw + 4.0
@@ -592,7 +602,7 @@ func _buildMenu() -> void:
 	left.add_theme_constant_override("separation", 4)
 	cols.add_child(left)
 	left.add_child(_lbl("OBJECTIVE", 14, Color(1.0, 0.82, 0.45)))
-	var lt := _lbl("You command the NATO battlegroup on a 192×192 map against the OPFOR.\nWIN: own the most ground for long enough to reach 100 victory points,\nor destroy / capture the enemy HQ. Hold the towns (ALDENHOF, STEINBACH)\nand the oil derricks, ammo plants and rail stations to earn points.\n\n• Vehicles burn fuel, artillery eats shells — depots keep them in the\nfight. Trucks shuttle to forward depots; rail-linked depots refill\nstraight from the pool. Cut the supply lines and the front collapses.\n• Snipers are concealed until they fire or someone closes in; from a\nhill their reach and vision grow. Forests hide troops from drones\nand from distant eyes. AT teams ambush the same way.\n• Towns are house-to-house fighting: buildings block sight and shell\nfire, garrisoned infantry dominates, vehicles crawl through rubble.\n• Engineers dig trench lines, build bridges/depots/bunkers, lay rail\n— and demolish bridges to cut crossings.\n• Shells need a spotter (any unit or recon drone). FPV drones strike\nvehicles one-way. AA shoots drones; recon drones detect hidden troops.", 12, Color(0.74, 0.81, 0.87))
+	var lt := _lbl("You command the NATO battlegroup on a 192×192 map against the OPFOR.\nWIN: own the most ground for long enough to reach 100 victory points,\nor destroy / capture the enemy HQ. Hold the towns (ALDENHOF, STEINBACH)\nand the oil derricks, ammo plants and rail stations to earn points.\n\n• Vehicles burn fuel and finite ammo, squads carry limited rounds and\ndrones run on battery — units rearm only while stationary at depots or\ntrucks. Light fog: enemy movement shows only near your units/drones.\n• Snipers are concealed until they fire or someone closes in; from a\nhill their reach and vision grow. Forests hide troops from drones\nand from distant eyes. AT teams ambush the same way.\n• Towns are house-to-house fighting: buildings block sight and shell\nfire, garrisoned infantry dominates, vehicles crawl through rubble.\n• Engineers dig trench lines, build bridges/depots/bunkers, lay rail\n— and demolish bridges to cut crossings.\n• Shells need a spotter (any unit or recon drone). FPV drones strike\nvehicles one-way. AA shoots drones; recon drones detect hidden troops.", 12, Color(0.74, 0.81, 0.87))
 	left.add_child(lt)
 	var right := VBoxContainer.new()
 	right.size_flags_horizontal = Control.SIZE_EXPAND_FILL

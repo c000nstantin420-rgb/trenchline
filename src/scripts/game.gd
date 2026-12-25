@@ -393,7 +393,8 @@ func _soldier_push() -> void:
 
 func throw_grenade(src, pos: Vector2) -> void:
 	nades_fly.append({"from": src.position, "to": pos, "t": 0.0, "dur": 0.75, "team": src.team})
-	fx.arc(src.position, pos, 0.75)
+	if int(src.team) == 0 or _fx_vis(pos) or _fx_vis(src.position):
+		fx.arc(src.position, pos, 0.75)
 	audio.play("click", src.position, -14.0, 0.6)
 
 
@@ -447,7 +448,8 @@ func toggle_gfx() -> void:
 
 func on_soldier_died(s) -> void:
 	stats["sk"][1 - s.team] += 1
-	fx.smoke(s.position, 1.3, 4.5, Color(0.32, 0.1, 0.08, 0.5))
+	if s.team == 0 or _fx_vis(s.position):
+		fx.smoke(s.position, 1.3, 4.5, Color(0.32, 0.1, 0.08, 0.5))
 	soldiers.erase(s)
 
 
@@ -629,9 +631,10 @@ func _damage_bridges(pos: Vector2, radius: float, dmg: float) -> void:
 
 func _bridge_collapsed(cx: int, cy: int) -> void:
 	var cp: Vector2 = world.tile_center(Vector2i(cx, cy))
-	fx.explosion(cp, 58.0, true)
+	if _fx_vis(cp):
+		fx.explosion(cp, 58.0, true)
+		fx.smoke(cp, 2.5, 16.0)
 	audio.play("explode_big", cp, 0.0)
-	fx.smoke(cp, 2.5, 16.0)
 	notify("Bridge destroyed!", Color(1.0, 0.8, 0.5))
 	for u in units.duplicate():
 		if not u.alive or u.garrison != null or u.in_transport != null or u.role == "air":
@@ -715,6 +718,8 @@ func _supply_tick(dt: float) -> void:
 		var need_a: float = u.max_ammo - u.ammo
 		if need_f < 0.05 and need_a < 0.05:
 			continue
+		if u.role != "air" and u.path_i < u.path.size():
+			continue
 		var best = null
 		var best_d: float = Data.SUPPLY_RADIUS
 		for b in world.buildings:
@@ -727,6 +732,7 @@ func _supply_tick(dt: float) -> void:
 				best_d = d
 				best = b
 		if best != null:
+			u.rearm_t = 0.4
 			if u.role == "inf":
 				u.resupply_from(best, dt)
 				continue
@@ -916,7 +922,8 @@ func finish_work(u, job: String, c: Vector2i) -> void:
 		"trench":
 			ok = world.set_trench(c.x, c.y)
 			if ok:
-				fx.smoke(world.tile_center(c), 0.8, 6.0, Color(0.42, 0.36, 0.26, 0.5))
+				if (u != null and u.team == 0) or _fx_vis(world.tile_center(c)):
+					fx.smoke(world.tile_center(c), 0.8, 6.0, Color(0.42, 0.36, 0.26, 0.5))
 				if u != null and u.team == 0:
 					goal_v["trench"] = int(goal_v.get("trench", 0)) + 1
 		"rail":
@@ -940,7 +947,8 @@ func finish_build(u, bkind: String, c: Vector2i) -> void:
 		return
 	var b = world.add_building(bkind, c.x, c.y, u.team)
 	audio.play("build", b.position, 0.0)
-	fx.smoke(b.position, 1.2, 14.0)
+	if u.team == 0 or _fx_vis(b.position):
+		fx.smoke(b.position, 1.2, 14.0)
 	if u.team == 0:
 		notify(str(b.display_name()) + " built", Color(0.7, 0.95, 0.7))
 	recompute_links()
@@ -967,9 +975,10 @@ func fire_bullet(src, t, w: Dictionary, _i: int) -> void:
 		if world.ground_at(sc.x, sc.y) == Data.G_TOWN:
 			dmg *= Data.TOWN_INF_DMG
 	var hit: Vector2 = to + Vector2(_rng.randf_range(-6, 6), _rng.randf_range(-6, 6))
-	if randf() < 0.7:
+	var bvis: bool = int(src.team) == 0 or _fx_vis(from) or _fx_vis(hit)
+	if bvis and randf() < 0.7:
 		fx.tracer(from, hit, Color(1.0, 0.88, 0.5), 1.5)
-	if randf() < 0.35:
+	if bvis and randf() < 0.35:
 		fx.tracer(from, hit.lerp(from, 0.35), Color(1.0, 0.78, 0.4), 1.2)
 	t.take_damage(dmg, float(w.get("ap", 1.0)), src.position, "direct", self)
 	var snd: String = ""
@@ -1000,7 +1009,8 @@ func fire_shell(src, t, w: Dictionary) -> void:
 		audio.play("missile", from, -4.0, _rng.randf_range(0.95, 1.06))
 	else:
 		audio.play("cannon", from, -3.0, _rng.randf_range(0.94, 1.05))
-	fx.smoke(from, 0.5, 6.0, Color(0.7, 0.68, 0.62, 0.5))
+	if int(src.team) == 0 or _fx_vis(from):
+		fx.smoke(from, 0.5, 6.0, Color(0.7, 0.68, 0.62, 0.5))
 
 
 func fire_arty(src, pos: Vector2, w: Dictionary) -> void:
@@ -1021,7 +1031,8 @@ func fire_arty(src, pos: Vector2, w: Dictionary) -> void:
 			"dmg": float(w.get("dmg", 100.0)), "ap": float(w.get("ap", 40.0)),
 			"blast": float(w.get("blast", 80.0)), "team": src.team, "warned": false,
 		})
-		fx.arc(from, aim, dur)
+		if int(src.team) == 0 or _fx_vis(from) or _fx_vis(aim):
+			fx.arc(from, aim, dur)
 	audio.play("cannon", from, 2.0, _rng.randf_range(0.9, 1.0))
 
 
@@ -1039,7 +1050,8 @@ func _update_projectiles(dt: float) -> void:
 		var d: float = dv.length()
 		var step: float = float(p["speed"]) * dt
 		var npos: Vector2 = pos + (dv / maxf(d, 0.001)) * minf(step, d)
-		fx.tracer(p["prev"], npos, Color(1.0, 0.62, 0.25), 2.6)
+		if int(p.get("team", 0)) == 0 or _fx_vis(npos) or _fx_vis(p["prev"]):
+			fx.tracer(p["prev"], npos, Color(1.0, 0.62, 0.25), 2.6)
 		p["prev"] = npos
 		p["pos"] = npos
 		if d <= maxf(step, 13.0):
@@ -1060,15 +1072,18 @@ func _impact_shell(p: Dictionary) -> void:
 			direct = true
 			var applied: float = tg.take_damage(float(p["dmg"]), float(p["ap"]), p["src_pos"], "direct", self)
 			if applied <= 0.0:
-				fx.ring(pos, 10.0, Color(1, 0.95, 0.8), 0.25)
+				if int(p.get("team", 0)) == 0 or _fx_vis(pos):
+					fx.ring(pos, 10.0, Color(1, 0.95, 0.8), 0.25)
 				audio.play("mg", pos, -6.0, 1.4)
-			fx.explosion(pos, 26.0, false)
+			if int(p.get("team", 0)) == 0 or _fx_vis(pos):
+				fx.explosion(pos, 26.0, false)
 			audio.play("explode", pos, -6.0)
 	if not direct:
 		if float(p["blast"]) > 0.0:
 			explode(pos, float(p["blast"]), float(p["dmg"]) * 0.5, float(p["ap"]), int(p["team"]), tg if direct else null)
 		else:
-			fx.smoke(pos, 0.7, 6.0, Color(0.45, 0.4, 0.33, 0.55))
+			if int(p.get("team", 0)) == 0 or _fx_vis(pos):
+				fx.smoke(pos, 0.7, 6.0, Color(0.45, 0.4, 0.33, 0.55))
 			audio.play("dig", pos, -8.0)
 			world.add_scorch_at(pos)
 	elif float(p["blast"]) > 0.0:
@@ -1114,12 +1129,14 @@ func kamikaze_explode(u, w: Dictionary) -> void:
 func kill_unit_by_battery(u) -> void:
 	if not u.alive:
 		return
-	fx.smoke(u.position, 1.0, 6.0)
+	if u.team == 0 or _fx_vis(u.position):
+		fx.smoke(u.position, 1.0, 6.0)
 	u.die(self)
 
 
 func explode(pos: Vector2, radius: float, dmg: float, ap: float, team: int, exclude) -> void:
-	fx.explosion(pos, radius, radius >= 60.0)
+	if team == 0 or _fx_vis(pos):
+		fx.explosion(pos, radius, radius >= 60.0)
 	audio.play("explode_big" if radius >= 70.0 else "explode", pos, -2.0 if radius < 70.0 else 2.0, _rng.randf_range(0.92, 1.08))
 	if radius >= 40.0:
 		world.add_scorch_at(pos)
@@ -1128,7 +1145,7 @@ func explode(pos: Vector2, radius: float, dmg: float, ap: float, team: int, excl
 			world.add_scorch_at(pos + Vector2.from_angle(ang) * _rng.randf_range(8.0, radius * 0.8))
 	# camera shake if visible on screen
 	var half: Vector2 = get_viewport_rect().size * 0.5 / cam_zoom
-	if absf(pos.x - cam_target.x) < half.x + 40.0 and absf(pos.y - cam_target.y) < half.y + 40.0:
+	if _fx_vis(pos) and absf(pos.x - cam_target.x) < half.x + 40.0 and absf(pos.y - cam_target.y) < half.y + 40.0:
 		_shake = maxf(_shake, clampf(radius / 140.0, 0.15, 0.6))
 	for b in world.buildings:
 		if not b.alive:
@@ -1169,16 +1186,25 @@ func on_unit_died(u) -> void:
 	stats["kills"][1 - u.team] += 1
 	stats["lost"][u.team] += 1
 	var big: bool = u.role == "veh"
+	var uvis: bool = u.team == 0 or _fx_vis(u.position)
 	if big:
-		fx.explosion(u.position, 44.0, true)
+		if uvis:
+			fx.explosion(u.position, 44.0, true)
+			fx.smoke(u.position, 3.5, 12.0)
 		audio.play("explode", u.position, -2.0)
 		world.add_scorch_at(u.position)
-		fx.smoke(u.position, 3.5, 12.0)
 	else:
-		fx.smoke(u.position, 1.2, 7.0)
+		if uvis:
+			fx.smoke(u.position, 1.2, 7.0)
 	units.erase(u)
 	sel.erase(u)
 	u.queue_free()
+
+
+func _fx_vis(pos: Vector2) -> bool:
+	if view3d == null:
+		return true
+	return fog.visible_at(0, world.cell_of(pos))
 
 
 func on_unit_hit_feedback(u, _dmg: float) -> void:
@@ -1207,7 +1233,8 @@ func add_ping(pos: Vector2, col: Color = Color(1.0, 0.85, 0.4)) -> void:
 
 
 func on_building_destroyed(b) -> void:
-	fx.explosion(b.position, 80.0, true)
+	if b.team == 0 or _fx_vis(b.position):
+		fx.explosion(b.position, 80.0, true)
 	audio.play("explode_big", b.position, 2.0)
 	world.add_scorch_at(b.position)
 	for k in 4:

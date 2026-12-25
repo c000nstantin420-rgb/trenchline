@@ -316,6 +316,19 @@ hills, towns, bridges, drones and a logistics-hungry OPFOR commander.
 - `soak_matrix` 2 min: Easy vp 0:21 / Normal 0:0 (first wave still marching) / Hard vp 0:6 at
   1:59 — no early VP blowouts, idle Easy loses on zone control only after several minutes.
 - Browser: `webtest.py`, `webtest_persist.py`, `webtest_ipad.py` (new) run against Pages.
+  - `webtest.py` (v0.9.1, Pi Chromium/V3D): BOOT 14.1 s, SIM ADVANCING True, JS_ERRORS [], steady
+    6.8 fps (same as v0.8.1 on Pi's software GL; draws 264 from the 256 map density).
+  - `webtest_persist.py`: OVERALL PASS (RES 0.8 kept, AI 0→1 kept, MAP river kept after 2nd reload,
+    DEPLOY-RESELECT-MAP units=17 city). Fresh profile boots with AI 0 (Easy).
+  - `webtest_ipad.py` (1024×768 layout, mouse-driven because synthetic touch injection does not
+    reach Godot's GUI in headless Chromium): play PASS (17 units), box select 8, rotate button
+    PASS (yaw 0.00 → 0.79), Attack button PASS (mode attack_move), JS_ERRORS [] → OVERALL PASS.
+- **0.9.1 polish**: CHUNK 24→44 (fewer draw calls), ground skirt hides the void beyond the map
+  edge, ASCII `< > + -` camera buttons (the `\u27F2` escapes rendered as tofu), smaller base
+  clearing + decorative fields around both bases, tutorial "build a tank" flag set on production
+  completion (not on the free starting tank), toast column moved right of the objective card,
+  menu panel now full-height with compact help so DEPLOY is visible on 1024×768 (it was at
+  y=792 off-screen).
 
 ## Controls
 

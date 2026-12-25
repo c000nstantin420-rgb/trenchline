@@ -1236,6 +1236,8 @@ func _acquire():
 			score += 500.0
 		if e.role == "air":
 			score += 60.0
+		if kind == "aa" and e.role == "air":
+			score -= 500.0
 		if score < best_score:
 			best_score = score
 			best = e

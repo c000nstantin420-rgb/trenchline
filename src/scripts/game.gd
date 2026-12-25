@@ -83,6 +83,7 @@ var last_arty_pos: Vector2 = Vector2.ZERO
 var last_arty_time: float = -999.0
 var _boot_map: String = "valley"
 var _boot_seed: int = 0
+var _persist_test: bool = false
 var _last_click_ms: int = 0
 var _last_click_kind: String = ""
 var gfx_quality: int = 1
@@ -121,6 +122,8 @@ func _web_status(delta: float) -> void:
 		"draws": int(Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME)),
 		"prims": int(Performance.get_monitor(Performance.RENDER_TOTAL_PRIMITIVES_IN_FRAME)),
 		"objs": int(Performance.get_monitor(Performance.RENDER_TOTAL_OBJECTS_IN_FRAME)),
+		"settings": {"map": str(Data.MAP_ID), "seed": int(Data.MAP_SEED), "mode": str(Data.MODE), "res": float(Data.RES_SCALE), "cap": int(Data.CAP_SET), "ai": int(Data.AI_LEVEL), "muted": bool(audio != null and audio.muted)},
+		"opt_pos": _opt_positions(),
 	}
 	JavaScriptBridge.eval("window.__tl = " + JSON.stringify(d) + ";")
 
@@ -306,7 +309,7 @@ func _apply_scenario(nato_hq, op_hq) -> void:
 
 
 func _load_settings() -> void:
-	if DisplayServer.get_name() == "headless":
+	if DisplayServer.get_name() == "headless" and not _persist_test:
 		return
 	var cf := ConfigFile.new()
 	if cf.load("user://settings.cfg") != OK:
@@ -323,13 +326,15 @@ func _load_settings() -> void:
 	Data.CAP_SET = clampi(int(cf.get_value("game", "cap", Data.CAP_SET)), 20, 120)
 	Data.RES_SCALE = clampf(float(cf.get_value("game", "res", Data.RES_SCALE)), 0.5, 1.0)
 	_settings_muted = bool(cf.get_value("audio", "muted", false))
+	if audio != null:
+		audio.set_muted(_settings_muted)
 
 
 var _settings_muted: bool = false
 
 
 func _save_settings() -> void:
-	if DisplayServer.get_name() == "headless" or manual_sim:
+	if not _persist_test and (DisplayServer.get_name() == "headless" or manual_sim):
 		return
 	var cf := ConfigFile.new()
 	cf.set_value("game", "ai", int(Data.AI_LEVEL))
@@ -364,7 +369,7 @@ func _spawn_vanguard(op_hq, nato_hq) -> void:
 		return
 	var lvl: int = clampi(ai_level, 0, 2)
 	var n: int = [1, 1, 3][lvl]
-	var base: Vector2 = op_hq.position.lerp(nato_hq.position, [0.40, 0.52, 0.60][lvl])
+	var base: Vector2 = op_hq.position.lerp(nato_hq.position, [0.45, 0.58, 0.62][lvl])
 	var dir: Vector2 = (nato_hq.position - op_hq.position).normalized()
 	var side: Vector2 = dir.rotated(PI * 0.5)
 	for k in n:
@@ -2340,6 +2345,26 @@ func _update_overlays() -> void:
 		fx.hover = {"pos": mouse_world, "r": 16.0, "col": Color(1.0, 0.55, 0.35, 0.9) if mode == "attack_move" else Color(0.5, 0.95, 0.7, 0.9)}
 	else:
 		fx.hover = {}
+
+
+func _opt_positions() -> Dictionary:
+	var out: Dictionary = {}
+	if hud == null:
+		return out
+	for k in hud._menu_btns.keys():
+		var b = hud._menu_btns[k]
+		if is_instance_valid(b) and b.is_visible_in_tree():
+			var c: Vector2 = b.get_global_rect().get_center()
+			out[str(k)] = [snappedf(c.x, 0.1), snappedf(c.y, 0.1)]
+	var bd = hud.get("btn_deploy")
+	if bd != null and is_instance_valid(bd) and bd.is_visible_in_tree():
+		var c2: Vector2 = bd.get_global_rect().get_center()
+		out["deploy"] = [snappedf(c2.x, 0.1), snappedf(c2.y, 0.1)]
+	var ba = hud.get("btn_ai_opt")
+	if ba != null and is_instance_valid(ba) and ba.is_visible_in_tree():
+		var c3: Vector2 = ba.get_global_rect().get_center()
+		out["ai"] = [snappedf(c3.x, 0.1), snappedf(c3.y, 0.1)]
+	return out
 
 
 func notify(text: String, col: Color = Color(1, 1, 1)) -> void:

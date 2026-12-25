@@ -1073,6 +1073,114 @@ func _run() -> void:
 	ok(Data.unit_cap() == 30, "unit cap follows menu setting")
 	Data.CAP_SET = jcap_old
 
+	# ---------------------------------------------------------- K1. AI lays pontoons when every bridge is gone
+	clear_units()
+	game.pools[1] = {"fuel": 1500.0, "ammo": 1800.0, "men": 600.0}
+	var k_bridges: int = 0
+	for i in game.world.strct.size():
+		if game.world.strct[i] == Data.S_BRIDGE:
+			game.world.strct[i] = Data.S_NONE
+			k_bridges += 1
+	ok(k_bridges > 0, "bridges removed for pontoon test", str(k_bridges))
+	game.world.pontoon_t.clear()
+	game.world.pontoon_team.clear()
+	var k_ai_hq = game.hq_of(Data.OPFOR)
+	var k_front: Vector2 = game.front_point(Data.OPFOR)
+	var k_site := Vector2i(-1, -1)
+	var k_bd: float = 1e12
+	for c in game.world.bridge_sites:
+		var kd: float = game.world.tile_center(c).distance_to(k_front)
+		if kd < k_bd:
+			k_bd = kd
+			k_site = c
+	ok(k_site.x >= 0, "found nearest crossing site for AI pontoon")
+	var k_eng = mk("engineer", 1, game.world.nearest_free_point(game.world.tile_center(k_site) + Vector2(0, 52)))
+	k_eng.position = game.world.nearest_free_point(game.world.tile_center(k_site) + Vector2(0, 52))
+	game.ai._pontoon_t = 0.0
+	game.ai._do_pontoon([k_eng], k_ai_hq)
+	ok(str(k_eng.order.get("type", "")) == "work" and str(k_eng.order.get("job", "")) == "pontoon", "AI engineer ordered to build a pontoon", str(k_eng.order.get("type", "")) + " " + str(k_eng.order.get("job", "")))
+	ok(k_eng.order.get("cells", []).size() >= 1, "AI pontoon plan lists water cells", str(k_eng.order.get("cells", []).size()))
+	if k_eng.order.get("cells", []).size() >= 1:
+		k_eng.position = world.nearest_free_point(k_eng._work_point(k_eng.order["cells"][0]))
+	ticks(30 * 14)
+	ok(game.world.pontoon_t.size() >= 1, "AI engineer built pontoon cells", str(game.world.pontoon_t.size()))
+	game.ai._pontoon_t = 0.0
+	var k_eng2 = mk("engineer", 1, game.world.nearest_free_point(game.world.tile_center(k_site) + Vector2(0, 52)))
+	game.ai._do_pontoon([k_eng2], k_ai_hq)
+	ok(str(k_eng2.order.get("type", "idle")) == "idle", "AI does not lay a second pontoon while one exists")
+
+	# ---------------------------------------------------------- K2. AI mine laying
+	clear_units()
+	game.pools[1] = {"fuel": 1500.0, "ammo": 1800.0, "men": 600.0}
+	var k2_t0: float = game.time_s
+	var k2_ai_hq = game.hq_of(Data.OPFOR)
+	var k2_pt: Vector2 = k2_ai_hq.position.lerp(game.front_point(Data.OPFOR), 0.28)
+	var k2_cells: Array = game.ai._find_mine_cells(k2_pt)
+	ok(k2_cells.size() >= 1 and game.work_cell_ok("mines", k2_cells[0]), "AI finds minefield cells in its sector", str(k2_cells.size()))
+	var k2_eng = mk("engineer", 1, world.nearest_free_point(world.tile_center(k2_cells[0]) + Vector2(0, 40)))
+	k2_eng.position = world.nearest_free_point(world.tile_center(k2_cells[0]) + Vector2(0, 40))
+	game.time_s = maxf(game.time_s, 80.0)
+	game.ai._mines_t = 0.0
+	game.ai._do_mines([k2_eng], k2_ai_hq)
+	ok(str(k2_eng.order.get("job", "")) == "mines", "AI engineer ordered to lay mines", str(k2_eng.order.get("type", "")) + "/" + str(k2_eng.order.get("job", "")))
+	ticks(30 * 8)
+	var k2_n: int = 0
+	for k in world.mines.keys():
+		if int(world.mines[k]) == 1:
+			k2_n += 1
+	ok(k2_n >= 1, "AI laid at least one mine", str(k2_n))
+	game.time_s = k2_t0
+
+	# ---------------------------------------------------------- K3. AA prioritises air targets
+	clear_units()
+	var k3_aa = mk("aa", 0, near(Vector2(300, 100)))
+	k3_aa.position = world.nearest_free_point(near(Vector2(300, 100)))
+	var k3_drone = mk("recon", 1, world.nearest_free_point(k3_aa.position + Vector2(150, 0)))
+	k3_drone.position = world.nearest_free_point(k3_aa.position + Vector2(150, 0))
+	var k3_rifle = mk("rifle", 1, world.nearest_free_point(k3_aa.position + Vector2(60, 20)))
+	k3_rifle.position = world.nearest_free_point(k3_aa.position + Vector2(60, 20))
+	k3_drone.hp = 5000.0
+	k3_drone.max_hp = 5000.0
+	game.fog.compute(game)
+	ticks(30 * 1.2)
+	ok(k3_aa.target != null and k3_aa.target.role == "air", "AA locks onto the air target first", str(k3_aa.target.kind if k3_aa.target != null else "none"))
+	ok(k3_drone.hp < 4999.0, "AA is firing at the drone", "%.0f" % k3_drone.hp)
+
+	# ---------------------------------------------------------- K4. settings persist round-trip
+	var k4_old: Dictionary = {"ai": int(Data.AI_LEVEL), "map": str(Data.MAP_ID), "seed": int(Data.MAP_SEED), "mode": str(Data.MODE), "res": float(Data.RES_SCALE), "cap": int(Data.CAP_SET), "sr": int(Data.START_RES), "muted": bool(game.audio.muted)}
+	game._persist_test = true
+	Data.AI_LEVEL = 2
+	Data.MAP_ID = "river"
+	Data.MAP_SEED = 4711
+	Data.MODE = "mission_town"
+	Data.RES_SCALE = 0.8
+	Data.CAP_SET = 90
+	Data.START_RES = 2
+	game.audio.set_muted(true)
+	game._save_settings()
+	Data.AI_LEVEL = 0
+	Data.MAP_ID = "valley"
+	Data.MAP_SEED = 0
+	Data.MODE = "skirmish"
+	Data.RES_SCALE = 1.0
+	Data.CAP_SET = 60
+	Data.START_RES = 0
+	game.audio.set_muted(false)
+	game._load_settings()
+	ok(int(Data.AI_LEVEL) == 2 and str(Data.MAP_ID) == "river" and int(Data.MAP_SEED) == 4711, "settings file restores AI/map/seed", "%d %s %d" % [int(Data.AI_LEVEL), str(Data.MAP_ID), int(Data.MAP_SEED)])
+	ok(str(Data.MODE) == "mission_town" and is_equal_approx(float(Data.RES_SCALE), 0.8) and int(Data.CAP_SET) == 90 and int(Data.START_RES) == 2, "settings file restores mode/res/cap/start", "%s %.2f %d %d" % [str(Data.MODE), float(Data.RES_SCALE), int(Data.CAP_SET), int(Data.START_RES)])
+	ok(bool(game.audio.muted), "settings file restores mute")
+	Data.AI_LEVEL = int(k4_old["ai"])
+	Data.MAP_ID = str(k4_old["map"])
+	Data.MAP_SEED = int(k4_old["seed"])
+	Data.MODE = str(k4_old["mode"])
+	Data.RES_SCALE = float(k4_old["res"])
+	Data.CAP_SET = int(k4_old["cap"])
+	Data.START_RES = int(k4_old["sr"])
+	game.audio.set_muted(bool(k4_old["muted"]))
+	game._persist_test = false
+	DirAccess.remove_absolute(ProjectSettings.globalize_path("user://settings.cfg"))
+
 	# ---------------------------------------------------------- 20. victory points
 	clear_units()
 	for b in world.buildings:

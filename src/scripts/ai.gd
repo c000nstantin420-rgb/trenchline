@@ -28,6 +28,8 @@ var _bridge_t: float = 10.0
 var _sniper_t: float = 8.0
 var _garrison_t: float = 20.0
 var _cb_t: float = 0.0
+var _pontoon_t: float = 6.0
+var _mines_t: float = 24.0
 
 
 func setup(g, t: int) -> void:
@@ -74,6 +76,7 @@ func _think() -> void:
 	var own: Array = _own()
 	if own.size() < Data.unit_cap():
 		_do_production(own, hq)
+	_do_mines(own, hq)
 	_do_engineers(own, hq)
 	_do_logistics(own)
 	_do_defense(own, hq)
@@ -83,6 +86,7 @@ func _think() -> void:
 	_do_guerrilla(own, hq)
 	_do_snipers(own, hq)
 	_do_expand(own, hq)
+	_do_pontoon(own, hq)
 	_do_bridges(own, hq)
 	_do_waves(own, hq)
 
@@ -128,7 +132,11 @@ func _pick_build(own: Array) -> String:
 		return "howitzer"
 	if ats < 2:
 		return "at"
-	if aa < 1 and int(game.time_s) > 150:
+	var air_foes: int = 0
+	for e in game.units:
+		if e.alive and e.team != team and e.role == "air":
+			air_foes += 1
+	if aa < (1 if air_foes < 2 else 2) and (int(game.time_s) > 110 or air_foes >= 2):
 		return "aa"
 	if mlrs < 1 and _wave_size >= 9:
 		return "mlrs"
@@ -460,6 +468,95 @@ func _do_expand(own: Array, hq) -> void:
 
 
 # ------------------------------------------------------------ waves
+
+func _do_pontoon(own: Array, hq) -> void:
+	_pontoon_t -= 1.5
+	if _pontoon_t > 0.0:
+		return
+	_pontoon_t = 9.0
+	var w = game.world
+	# count usable crossings: intact bridges + own pontoons
+	for c in w.bridge_sites:
+		if w.strct_at(c.x, c.y) == Data.S_BRIDGE:
+			return
+	for k in w.pontoon_t.keys():
+		if int(w.pontoon_team.get(k, -1)) == team:
+			return
+	# no crossing left: bridge the gap next to the front with a pontoon
+	var front: Vector2 = game.front_point(team)
+	var site: Vector2i = Vector2i(-1, -1)
+	var bd: float = 1e12
+	for c in w.bridge_sites:
+		var d: float = w.tile_center(c).distance_to(front)
+		if d < bd:
+			bd = d
+			site = c
+	if site.x < 0:
+		return
+	var cells: Array = []
+	var x: int = site.x
+	while x > 0 and w.ground_at(x - 1, site.y) == Data.G_WATER:
+		x -= 1
+	while x < Data.MAPW and w.ground_at(x, site.y) == Data.G_WATER:
+		if w.strct_at(x, site.y) == Data.S_NONE:
+			cells.append(Vector2i(x, site.y))
+		x += 1
+	if cells.is_empty():
+		return
+	for u in own:
+		if u.kind == "engineer" and str(u.order.get("type", "idle")) in ["idle", "hold"]:
+			u.order_work("pontoon", cells)
+			return
+
+
+func _find_mine_cells(near: Vector2) -> Array:
+	var w = game.world
+	var base: Vector2i = w.cell_of(near)
+	var roads: Array = []
+	var other: Array = []
+	for r in range(0, 14):
+		for dy in range(-r, r + 1):
+			for dx in range(-r, r + 1):
+				if r > 0 and absi(dx) != r and absi(dy) != r:
+					continue
+				var c := Vector2i(base.x + dx, base.y + dy)
+				if not game.work_cell_ok("mines", c):
+					continue
+				if w.ground_at(c.x, c.y) == Data.G_ROAD:
+					roads.append(c)
+				else:
+					other.append(c)
+		if roads.size() + other.size() >= 6:
+			break
+	var res: Array = []
+	for c in roads:
+		res.append(c)
+		if res.size() >= 3:
+			break
+	for c in other:
+		res.append(c)
+		if res.size() >= 3:
+			break
+	return res
+
+
+func _do_mines(own: Array, hq) -> void:
+	_mines_t -= 1.5
+	if _mines_t > 0.0:
+		return
+	_mines_t = 44.0
+	if int(game.time_s) < 72:
+		return
+	var f: Vector2 = game.front_point(team)
+	var pt: Vector2 = hq.position.lerp(f, 0.28)
+	var cells: Array = _find_mine_cells(pt)
+	if cells.is_empty():
+		return
+	for u in own:
+		if u.kind == "engineer" and str(u.order.get("type", "idle")) in ["idle", "hold"]:
+			u.order_work("mines", cells)
+			return
+
 
 func _do_garrison(own: Array, hq) -> void:
 	_garrison_t -= 1.5

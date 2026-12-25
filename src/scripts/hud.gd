@@ -25,6 +25,8 @@ var lbl_mode: Label = null
 var btn_pause: Button = null
 var btn_gfx: Button = null
 var btn_snd: Button = null
+var btn_deploy: Button = null
+var btn_ai_opt: Button = null
 var lbl_groups: Label = null
 var goals_panel = null
 var killfeed_panel = null
@@ -682,6 +684,7 @@ func _buildMenu() -> void:
 	_style_btn(b, Color(0.4, 0.8, 0.95))
 	b.pressed.connect(_on_deploy)
 	dep_row.add_child(b)
+	btn_deploy = b
 	var db := Button.new()
 	db.text = "AI: " + str(Data.AI_NAMES[clampi(int(Data.AI_LEVEL), 0, 2)])
 	db.custom_minimum_size = Vector2(150, 56)
@@ -691,6 +694,7 @@ func _buildMenu() -> void:
 	_style_btn(db, Color(0.88, 0.66, 0.4))
 	db.pressed.connect(_on_cycle_ai.bind(db))
 	dep_row.add_child(db)
+	btn_ai_opt = db
 
 
 func _buildEnd() -> void:

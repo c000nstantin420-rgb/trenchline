@@ -190,6 +190,27 @@ hills, towns, bridges, drones and a logistics-hungry OPFOR commander.
 - Tests: 184 asserts (J1–J5: mortar, mines/demine, AP/HE, smoke LOS block + dissipation + smoke
   order, kill feed, mission win conditions, unit cap).
 
+## Round 11 — close the open gaps (AI bridging/mines/AA, pacing, persistence proof)
+
+- **AI pontoon bridging** (`ai._do_pontoon`, runs before `_do_bridges`): when no intact bridge and no own
+  pontoon exists, picks the bridge site nearest to its front and orders an idle engineer to lay pontoon
+  cells across the contiguous water row; stops once a crossing exists again.
+- **AI mine laying** (`ai._find_mine_cells` + `_do_mines`, after 72 s, every 44 s): an idle engineer lays
+  up to 3 AT mines near the OPFOR front (roads preferred). Enemy mines stay hidden from the player's
+  overlay (own mines only) — demine them blind or route around.
+- **AA priority**: `unit._acquire` scores air targets −500 for `kind == "aa"`; AI builds AA after 110 s
+  or immediately when the player fields 2+ air units (recon/FPV), up to 2 AA trucks.
+- **Pacing**: vanguard spawn fractions moved closer to NATO (0.45 / 0.58 / 0.62 of the HQ line) so first
+  contact arrives earlier on all tiers.
+- **Persistence proof**: settings (AI, map, seed, mode, start resources, cap, RES, mute) round-trip
+  through `user://settings.cfg`; selftest K4 covers save→reset→load (debug flag `_persist_test` bypasses
+  the headless guard), and `tools/webtest_persist.py` drives the live web build: clicks RES + AI via
+  `__tl.opt_pos` button centres, reloads the page, and checks the choices survived (IndexedDB).
+  `__tl` now also exposes `settings` and `opt_pos` (menu button centres) — `webtest.py` uses
+  `opt_pos.deploy` for an exact DEPLOY click instead of guessing rows.
+- **Tests**: K1 pontoon order/build/one-crossing-only, K2 AI mine cells + laid mine, K3 AA locks air
+  target and damages it, K4 settings round-trip. Suite: 198 asserts.
+
 ## Controls
 
 Desktop: `WASD`/edge pan · wheel zoom · left-drag box select · right-click order
@@ -228,4 +249,4 @@ GitHub Pages with no COOP/COEP headers.
 - `src/scripts/hud.gd` — HUD, minimap, menus
 - `src/scripts/view3d.gd` — 3D terrain/chunk mesh, fog shader, buildings, vehicles, soldiers, trees, camera
 - `src/scripts/fx.gd` — projected overlay & effects (tracers, explosions, bars, ghosts)
-- `src/tests/selftest.gd` — headless rules suite (184 assertions)
+- `src/tests/selftest.gd` — headless rules suite (198 assertions)

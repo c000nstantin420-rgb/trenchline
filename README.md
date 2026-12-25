@@ -139,6 +139,57 @@ hills, towns, bridges, drones and a logistics-hungry OPFOR commander.
   and unit-death FX outside player vision (audio still positional).
 - Tests I1/I2: stationary-only rearm, recon low-battery RTB + exhaustion. Suite: 163 asserts.
 
+## Round 10 — combat feel, scenarios, tactics, maps, AI/perf (items 1–5)
+
+**1. Combat feel**
+- Suppression: suppressed shooters deal 55 % damage (`fire_bullet`), soldiers gain +35 % cooldown,
+  `eff_speed()==0` above 1.1 (pinned); squad suppression bar (yellow → red) drawn above squads.
+- Smoke grenades: new `game.smokes` clouds block `world.los` (radius 80 px, 14 s); infantry in cover
+  (trench/garrison/forest) auto-pop smoke at their attacker when suppression > 1.2; `U` orders selected
+  infantry to throw smoke forward (1 grenade each). Clouds rendered as layered translucent circles.
+- Kill feed (top right, 6 s fade, green enemy losses / red own losses), white hit-marker rings on
+  vehicle/shell hits (visible to player only).
+- Buildings: burning stages (dark smoke < 55 % HP, orange flames < 30 %; vehicles flame < 25 %) and
+  destroyed buildings leave a rubble ruin instead of vanishing.
+
+**2. Scenarios & match setup + persistence**
+- Menu option grid with map preview thumbnail: MODE (Skirmish / Mission: Crossing / Mission: Aldenhof /
+  Mission: Last Stand), MAP (Valley / River / City), SEED (RANDOM or 4-digit), START resources
+  (Low/Normal/High ×0.6/1.0/1.6), CAP (30/60/90), RES (100/80/65 % 3D render scale), plus AI tier.
+- Missions: Crossing (river map, 2 bridges, win at 45 VP or HQ kill), Aldenhof (city map, OPFOR
+  garrison of 4 squads in town centre, win by capturing every Aldenhof house), Last Stand (survive
+  5:00 against Hard AI waves, 2 free bunkers + 2 engineers).
+- Settings persist via `user://settings.cfg` (ConfigFile → IndexedDB on web): AI tier, map, seed,
+  mode, start resources, cap, render scale, mute. Map/seed/mode changes regenerate the preview and
+  trigger a clean scene reload on DEPLOY when the map differs (same map starts instantly).
+
+**3. Tactical content**
+- **Mortar Team** (Support tab): 81 mm indirect, range 760 / min 130, cheap, needs a spotter.
+- **Anti-vehicle mines**: engineer job `mines` (M, 16 ammo, 1.4 s per tile; hidden from the enemy),
+  enemy vehicles trigger them (`MINE_DMG 95 / AP 75 / blast 28`, stops the column), own vehicles
+  pass safely, `demine` (N) clears a line; own mines drawn as overlay decals.
+- **Tank AP/HE shells**: `V` toggles selected tanks — HE swaps the main gun to AP 22, +42 blast,
+  +15 % dmg (anti-infantry/structures); selection card shows `24/24 HE`/`AP`.
+- **Artillery aim preview**: selecting howitzer/MLRS/mortar draws the target burst circle at the
+  cursor (hidden inside minimum range).
+
+**4. Maps & selection**
+- `world.generate(map_id, seed)`: Valley (original, SEED 2027 default), River (river twice as wide,
+  southern crossing washed out → only two bridges → pontoon country), City (bigger Aldenhof with
+  34 houses, fewer forests), plus arbitrary seeds. Live preview + persisted choice.
+
+**5. AI tuning, balance matrix, performance**
+- AI: garrisons forward houses (`_do_garrison`, up to 3 squads), counter-battery fire on player
+  artillery (`game.last_arty_time/_pos` recorded in `fire_arty`, AI howitzers/MLRS answer within 20 s).
+- `tests/soak_matrix.gd -- <min>`: runs Easy/Normal/Hard × Valley plus River, City, Last Stand and
+  prints a one-line balance row each (state, winner, kills/lost, units, VP, first kill, ms/tick).
+- Performance: soldiers batched into 10 MultiMeshes (team × weapon class, cap 256 each) instead of
+  one MeshInstance per man; RES render-scale option; fog texture updates use an explicit mipmapped
+  Image (fixes a v0.6/0.7-era `Image.create_from_data` mipmap-size error that froze the vision
+  gradient).
+- Tests: 184 asserts (J1–J5: mortar, mines/demine, AP/HE, smoke LOS block + dissipation + smoke
+  order, kill feed, mission win conditions, unit cap).
+
 ## Controls
 
 Desktop: `WASD`/edge pan · wheel zoom · left-drag box select · right-click order
@@ -177,4 +228,4 @@ GitHub Pages with no COOP/COEP headers.
 - `src/scripts/hud.gd` — HUD, minimap, menus
 - `src/scripts/view3d.gd` — 3D terrain/chunk mesh, fog shader, buildings, vehicles, soldiers, trees, camera
 - `src/scripts/fx.gd` — projected overlay & effects (tracers, explosions, bars, ghosts)
-- `src/tests/selftest.gd` — headless rules suite (163 assertions)
+- `src/tests/selftest.gd` — headless rules suite (184 assertions)

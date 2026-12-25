@@ -26,6 +26,8 @@ var _raid_going: bool = false
 var _expand_t: float = 6.0
 var _bridge_t: float = 10.0
 var _sniper_t: float = 8.0
+var _garrison_t: float = 20.0
+var _cb_t: float = 0.0
 
 
 func setup(g, t: int) -> void:
@@ -70,11 +72,13 @@ func _think() -> void:
 	if hq == null or not hq.alive:
 		return
 	var own: Array = _own()
-	if own.size() < Data.UNIT_CAP:
+	if own.size() < Data.unit_cap():
 		_do_production(own, hq)
 	_do_engineers(own, hq)
 	_do_logistics(own)
 	_do_defense(own, hq)
+	_do_garrison(own, hq)
+	_do_counter_battery(own)
 	_do_drones(own, hq)
 	_do_guerrilla(own, hq)
 	_do_snipers(own, hq)
@@ -456,6 +460,58 @@ func _do_expand(own: Array, hq) -> void:
 
 
 # ------------------------------------------------------------ waves
+
+func _do_garrison(own: Array, hq) -> void:
+	_garrison_t -= 1.5
+	if _garrison_t > 0.0:
+		return
+	_garrison_t = 24.0
+	var mine_g: int = 0
+	for u in own:
+		if u.garrison != null:
+			mine_g += 1
+	if mine_g >= 3:
+		return
+	var front: Vector2 = game.front_point(team)
+	var best = null
+	var best_s: float = 1e12
+	for b in game.world.buildings:
+		if not b.alive or b.team == team or not bool(b.def.get("garrison", false)):
+			continue
+		var taken: bool = false
+		for gu in b.garrison:
+			if gu.team == team:
+				taken = true
+		if taken:
+			continue
+		var sc: float = b.position.distance_to(front)
+		if sc < best_s:
+			best_s = sc
+			best = b
+	if best == null:
+		return
+	for u in own:
+		if u.kind == "rifle" and u.garrison == null and not _raid_units.has(u) and not u.has_meta("vanguard"):
+			var ot: String = str(u.order.get("type", "idle"))
+			if ot == "idle" or ot == "hold":
+				u.order_garrison(best)
+				return
+
+
+func _do_counter_battery(own: Array) -> void:
+	if game.last_arty_time < 0.0 or game.time_s - game.last_arty_time > 20.0:
+		return
+	_cb_t -= 1.5
+	if _cb_t > 0.0:
+		return
+	_cb_t = 6.0
+	for u in own:
+		if u.kind in ["howitzer", "mlrs"] and str(u.order.get("type", "idle")) == "idle":
+			var tp: Vector2 = game.last_arty_pos + Vector2(_rng.randf_range(-70, 70), _rng.randf_range(-70, 70))
+			u.order_attack_ground(tp)
+			game.last_arty_time = -999.0
+			return
+
 
 func _do_waves(own: Array, hq) -> void:
 	if _staging:

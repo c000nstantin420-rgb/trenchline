@@ -80,6 +80,8 @@ func eff_speed() -> float:
 	var spd: float = float(squad.def.get("speed", 56.0)) * wm
 	if game.world.elev_at(c.x, c.y) != 0:
 		spd *= Data.HILL_SPEED
+	if suppress > 1.1:
+		return 0.0
 	if suppress > 0.5:
 		spd *= 0.65
 	return spd
@@ -188,6 +190,8 @@ func _combat(dt: float) -> void:
 		return
 	ammo -= 1.0
 	cd = 1.0 / maxf(float(w.get("rof", 1.0)), 0.001)
+	if suppress > 0.5:
+		cd *= 1.35
 	_signal_fire()
 	if str(w.get("kind", "bullet")) == "bullet":
 		game.fire_bullet(self, target, w, 0)
@@ -205,6 +209,18 @@ func _signal_fire() -> void:
 
 
 func _try_grenade(d: float) -> void:
+	if suppress > 1.2 and grenades > 0 and nade_cd <= 0.0:
+		var cc: Vector2i = cell()
+		var cver: bool = squad.garrison != null or game.world.strct_at(cc.x, cc.y) == Data.S_TRENCH or game.world.ground_at(cc.x, cc.y) == Data.G_FOREST
+		if cver:
+			var st = target
+			if st != null and is_instance_valid(st) and st.alive:
+				var ds: float = position.distance_to(st.position)
+				if ds > 55.0 and ds < 320.0:
+					grenades -= 1
+					nade_cd = 16.0
+					game.throw_smoke(st.position, 80.0, 14.0, team)
+					return
 	if grenades <= 0 or nade_cd > 0.0:
 		return
 	if d < 45.0 or d > Data.GRENADE_RANGE:

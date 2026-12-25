@@ -27,6 +27,9 @@ var btn_gfx: Button = null
 var btn_snd: Button = null
 var lbl_groups: Label = null
 var goals_panel = null
+var killfeed_panel = null
+var preview_rect: TextureRect = null
+var _menu_btns: Dictionary = {}
 var _aux_t: float = 0.0
 var sel_panel = null
 var minimap = null
@@ -163,7 +166,7 @@ class SelPanel extends Control:
 			draw_string(f, Vector2(12, 32), "Drag to select units", HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color(0.6, 0.68, 0.75))
 			draw_string(f, Vector2(12, 54), "Right-click: move / attack · truck + own depot: supply route", HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color(0.45, 0.52, 0.58))
 			draw_string(f, Vector2(12, 74), "A attack-move · H hold · S stop · B build · 1-9 groups", HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color(0.45, 0.52, 0.58))
-			draw_string(f, Vector2(12, 92), "Q/E rotate · Z/C pitch · P ponton · J shadows", HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color(0.45, 0.52, 0.58))
+			draw_string(f, Vector2(12, 92), "Q/E yaw · Z/C pitch · U smoke · V AP/HE · P ponton · J gfx", HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color(0.45, 0.52, 0.58))
 			return
 		var x: float = 8.0
 		var count: int = 0
@@ -212,13 +215,33 @@ class SelPanel extends Control:
 			elif u.max_fuel > 0.0 and u.fuel <= 0.5:
 				draw_string(f, Vector2(x + 3.0, by + 10.0), "NO FUEL", HORIZONTAL_ALIGNMENT_LEFT, -1, 9, Color(1.0, 0.55, 0.35))
 			elif u.role != "inf" and u.max_ammo > 0.0:
-				draw_string(f, Vector2(x + 3.0, by + 10.0), "%d/%d" % [int(u.ammo), int(u.max_ammo)], HORIZONTAL_ALIGNMENT_LEFT, -1, 9, Color(0.62, 0.82, 0.95))
+				draw_string(f, Vector2(x + 3.0, by + 10.0), "%d/%d%s" % [int(u.ammo), int(u.max_ammo), (" " + u.ammo_mode.to_upper()) if u.kind == "tank" else ""], HORIZONTAL_ALIGNMENT_LEFT, -1, 9, Color(1.0, 0.72, 0.45) if (u.kind == "tank" and u.ammo_mode == "he") else Color(0.62, 0.82, 0.95))
 			if u.kind == "truck" and u.route_target != null:
 				draw_string(f, Vector2(x + 3.0, by + 10.0), "ROUTE", HORIZONTAL_ALIGNMENT_LEFT, -1, 9, Color(0.5, 0.95, 0.7))
 			x += cw + 4.0
 			count += 1
 		if g.sel.size() > 8:
 			draw_string(f, Vector2(x + 2.0, 36.0), "+%d" % (g.sel.size() - 8), HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color(0.8, 0.86, 0.92))
+
+
+class KillFeed extends Control:
+	var hud = null
+
+	func _draw() -> void:
+		var g = hud.game
+		if g == null:
+			return
+		var f: Font = ThemeDB.fallback_font
+		var y: float = 4.0
+		for i in range(g.killfeed.size() - 1, -1, -1):
+			var e: Dictionary = g.killfeed[i]
+			var age: float = g.time_s - float(e["t"])
+			if age > 6.0 or age < 0.0:
+				continue
+			var a: float = clampf((6.0 - age) / 1.2, 0.0, 1.0)
+			var col: Color = Color(0.62, 0.95, 0.7, a) if bool(e["good"]) else Color(1.0, 0.55, 0.45, a)
+			draw_string(f, Vector2(0, y + 14.0), str(e["txt"]), HORIZONTAL_ALIGNMENT_RIGHT, size.x, 12, col)
+			y += 17.0
 
 
 class GoalsPanel extends Control:
@@ -280,6 +303,17 @@ func setup(g) -> void:
 	goals_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	goals_panel.visible = false
 	_root.add_child(goals_panel)
+	killfeed_panel = KillFeed.new()
+	killfeed_panel.hud = self
+	killfeed_panel.anchor_left = 1.0
+	killfeed_panel.anchor_right = 1.0
+	killfeed_panel.offset_left = -300.0
+	killfeed_panel.offset_right = -14.0
+	killfeed_panel.offset_top = 50.0
+	killfeed_panel.offset_bottom = 200.0
+	killfeed_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	killfeed_panel.visible = false
+	_root.add_child(killfeed_panel)
 	lbl_groups = _lbl("", 12, Color(0.72, 0.8, 0.88))
 	lbl_groups.position = Vector2(12, 48)
 	lbl_groups.visible = false
@@ -566,8 +600,8 @@ func _buildMenu() -> void:
 	var ps := _flat(Color(0.04, 0.058, 0.075, 0.94), Color(0.3, 0.55, 0.7, 0.55), 14)
 	ps.content_margin_left = 34.0
 	ps.content_margin_right = 34.0
-	ps.content_margin_top = 24.0
-	ps.content_margin_bottom = 22.0
+	ps.content_margin_top = 16.0
+	ps.content_margin_bottom = 14.0
 	panel.add_theme_stylebox_override("panel", ps)
 	panel.set_anchors_preset(Control.PRESET_CENTER)
 	panel.offset_left = -455.0
@@ -576,19 +610,19 @@ func _buildMenu() -> void:
 	panel.offset_bottom = 256.0
 	menu_overlay.add_child(panel)
 	var v := VBoxContainer.new()
-	v.add_theme_constant_override("separation", 10)
+	v.add_theme_constant_override("separation", 7)
 	panel.add_child(v)
 	var head := HBoxContainer.new()
 	v.add_child(head)
-	var t := _lbl("TRENCHLINE", 44, Color(0.5, 0.86, 1.0))
+	var t := _lbl("TRENCHLINE", 36, Color(0.5, 0.86, 1.0))
 	head.add_child(t)
 	var sp := Control.new()
 	sp.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	head.add_child(sp)
-	var ver := _lbl("v0.6.0 · Godot 4.7 · Web · 3D", 12, Color(0.45, 0.52, 0.58))
+	var ver := _lbl("v0.7.0 · Godot 4.7 · Web · 3D", 12, Color(0.45, 0.52, 0.58))
 	ver.size_flags_vertical = Control.SIZE_SHRINK_END
 	head.add_child(ver)
-	var sub := _lbl("Modern Warfare RTS — Supply Lines · Trenches · Steel", 16, Color(0.78, 0.85, 0.9))
+	var sub := _lbl("Modern Warfare RTS — Supply Lines · Trenches · Steel", 13, Color(0.78, 0.85, 0.9))
 	v.add_child(sub)
 	var line := ColorRect.new()
 	line.color = Color(0.3, 0.55, 0.7, 0.35)
@@ -602,18 +636,40 @@ func _buildMenu() -> void:
 	left.add_theme_constant_override("separation", 4)
 	cols.add_child(left)
 	left.add_child(_lbl("OBJECTIVE", 14, Color(1.0, 0.82, 0.45)))
-	var lt := _lbl("You command the NATO battlegroup on a 192×192 map against the OPFOR.\nWIN: own the most ground for long enough to reach 100 victory points,\nor destroy / capture the enemy HQ. Hold the towns (ALDENHOF, STEINBACH)\nand the oil derricks, ammo plants and rail stations to earn points.\n\n• Vehicles burn fuel and finite ammo, squads carry limited rounds and\ndrones run on battery — units rearm only while stationary at depots or\ntrucks. Light fog: enemy movement shows only near your units/drones.\n• Snipers are concealed until they fire or someone closes in; from a\nhill their reach and vision grow. Forests hide troops from drones\nand from distant eyes. AT teams ambush the same way.\n• Towns are house-to-house fighting: buildings block sight and shell\nfire, garrisoned infantry dominates, vehicles crawl through rubble.\n• Engineers dig trench lines, build bridges/depots/bunkers, lay rail\n— and demolish bridges to cut crossings.\n• Shells need a spotter (any unit or recon drone). FPV drones strike\nvehicles one-way. AA shoots drones; recon drones detect hidden troops.", 12, Color(0.74, 0.81, 0.87))
+	var lt := _lbl("You command NATO against the OPFOR on a 192×192 map. Win by reaching 100\nvictory points (hold towns, oil derricks, ammo plants, rail stations) or by\ndestroying / capturing the enemy HQ.\n\n• Vehicles burn fuel and finite ammo, squads carry limited rounds, drones run\n  on battery — rearm while stationary at depots/trucks. Light fog hides enemy\n  movement unless your units, snipers or drones see it.\n• Snipers/AT teams stay concealed until they fire; hills boost vision and\n  reach; forests hide from drones; towns are house-to-house; garrisons hold.\n• Engineers: trenches, bridges, mines, depots, bunkers, rail, demolitions.\n• Artillery needs a spotter; FPV drones strike vehicles one-way; AA shoots\n  drones; recon drones reveal hidden troops.", 11, Color(0.74, 0.81, 0.87))
 	left.add_child(lt)
 	var right := VBoxContainer.new()
 	right.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	right.add_theme_constant_override("separation", 4)
 	cols.add_child(right)
 	right.add_child(_lbl("CONTROLS", 14, Color(1.0, 0.82, 0.45)))
-	var rt := _lbl("DESKTOP\nWASD / edge — pan · wheel — zoom\nLeft-drag — box select · right-click — order\nA attack-move · H hold · S stop · B build menu\nT trench · R rail · G bridge · X demolish\nD depot · K bunker · Ctrl+1–9 group · 1–9 recall\nSpace pause · Esc cancel\n\nTOUCH\ndrag — box select, tap — select\nTwo fingers — pan · pinch — zoom\nMode buttons in the bottom bar, then tap the map\nTap the minimap to jump\n\nTIPS\nRight-click own depot with a truck = supply route\nRight-click ground with artillery = fire mission\nSelect infantry, right-click a house = garrison", 12, Color(0.74, 0.81, 0.87))
+	var rt := _lbl("DESKTOP\nWASD/edge — pan · wheel — zoom\nLeft-drag — box select · right-click — order\nA attack-move · H hold · S stop · B build\nT trench · R rail · G bridge · X demolish\nD depot · K bunker · M mines · N demine\nCtrl+1–9 group · 1–9 recall · Space pause\nU smoke · V tank AP/HE · Z/C pitch · Q/E yaw\n\nTOUCH\ndrag select · tap unit · pinch zoom · tap minimap\n\nTIPS\nTruck + right-click own depot = supply route\nArtillery + right-click ground = fire mission\nInfantry + right-click house = garrison", 11, Color(0.74, 0.81, 0.87))
 	right.add_child(rt)
 	var gap := Control.new()
 	gap.custom_minimum_size = Vector2(0, 4)
 	v.add_child(gap)
+	var orow := HBoxContainer.new()
+	orow.alignment = BoxContainer.ALIGNMENT_CENTER
+	orow.add_theme_constant_override("separation", 10)
+	v.add_child(orow)
+	var pv := TextureRect.new()
+	pv.custom_minimum_size = Vector2(112, 64)
+	pv.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	pv.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+	pv.texture = terrain_tex
+	preview_rect = pv
+	orow.add_child(pv)
+	var ogrid := GridContainer.new()
+	ogrid.columns = 3
+	ogrid.add_theme_constant_override("h_separation", 6)
+	ogrid.add_theme_constant_override("v_separation", 6)
+	orow.add_child(ogrid)
+	_menu_btns["mode"] = _menu_opt(ogrid, "MODE: " + str(Data.MODE_NAMES[clampi(Data.MODES.find(Data.MODE), 0, Data.MODE_NAMES.size() - 1)]), _on_cycle_mode)
+	_menu_btns["map"] = _menu_opt(ogrid, "MAP: " + str(Data.MAP_NAMES[clampi(Data.MAPS.find(Data.MAP_ID), 0, Data.MAP_NAMES.size() - 1)]), _on_cycle_map)
+	_menu_btns["seed"] = _menu_opt(ogrid, "SEED: " + _seed_label(), _on_cycle_seed)
+	_menu_btns["start"] = _menu_opt(ogrid, "START: " + str(["LOW", "NORMAL", "HIGH"][clampi(int(Data.START_RES), 0, 2)]), _on_cycle_start)
+	_menu_btns["cap"] = _menu_opt(ogrid, "CAP: " + str(Data.unit_cap()), _on_cycle_cap)
+	_menu_btns["res"] = _menu_opt(ogrid, "RES: " + str(int(round(float(Data.RES_SCALE) * 100.0))) + "%", _on_cycle_res)
 	var dep_row := HBoxContainer.new()
 	dep_row.alignment = BoxContainer.ALIGNMENT_CENTER
 	dep_row.add_theme_constant_override("separation", 10)
@@ -700,7 +756,104 @@ func _on_snd() -> void:
 		return
 	var m: bool = not game.audio.muted
 	game.audio.set_muted(m)
+	game._save_settings()
 	btn_snd.text = "MUTE" if m else "SND"
+
+
+func _seed_label() -> String:
+	return "RANDOM" if int(Data.MAP_SEED) == 0 else str(int(Data.MAP_SEED))
+
+
+func _menu_opt(parent, label: String, cb: Callable) -> Button:
+	var b := Button.new()
+	b.text = label
+	b.custom_minimum_size = Vector2(122, 27)
+	b.focus_mode = Control.FOCUS_NONE
+	b.add_theme_font_size_override("font_size", 10)
+	_style_btn(b, Color(0.45, 0.7, 0.9))
+	b.pressed.connect(cb.bind(b))
+	parent.add_child(b)
+	return b
+
+
+func _menu_sync_texts() -> void:
+	_menu_btns["map"].text = "MAP: " + str(Data.MAP_NAMES[clampi(Data.MAPS.find(Data.MAP_ID), 0, Data.MAP_NAMES.size() - 1)])
+	_menu_btns["seed"].text = "SEED: " + _seed_label()
+	_menu_btns["mode"].text = "MODE: " + str(Data.MODE_NAMES[clampi(Data.MODES.find(Data.MODE), 0, Data.MODE_NAMES.size() - 1)])
+	_menu_btns["start"].text = "START: " + str(["LOW", "NORMAL", "HIGH"][clampi(int(Data.START_RES), 0, 2)])
+	_menu_btns["cap"].text = "CAP: " + str(Data.unit_cap())
+	_menu_btns["res"].text = "RES: " + str(int(round(float(Data.RES_SCALE) * 100.0))) + "%"
+
+
+func _menu_save() -> void:
+	if game != null:
+		game._save_settings()
+
+
+func _on_cycle_map(_b) -> void:
+	var i: int = maxi(Data.MAPS.find(Data.MAP_ID), 0)
+	Data.MAP_ID = str(Data.MAPS[(i + 1) % Data.MAPS.size()])
+	Data.MODE = "skirmish"
+	if game != null:
+		game.preview_map()
+	_menu_sync_texts()
+	_menu_save()
+
+
+func _on_cycle_seed(_b) -> void:
+	Data.MAP_SEED = (randi() % 9000) + 1000
+	Data.MODE = "skirmish"
+	if game != null:
+		game.preview_map()
+	_menu_sync_texts()
+	_menu_save()
+
+
+func _on_cycle_mode(_b) -> void:
+	var i: int = maxi(Data.MODES.find(Data.MODE), 0)
+	i = (i + 1) % Data.MODES.size()
+	Data.MODE = str(Data.MODES[i])
+	Data.MAP_ID = str(Data.MODE_MAPS[i])
+	Data.MAP_SEED = 0
+	if game != null:
+		game.preview_map()
+	_menu_sync_texts()
+	_menu_save()
+
+
+func _on_cycle_start(_b) -> void:
+	Data.START_RES = (int(Data.START_RES) + 1) % 3
+	_menu_sync_texts()
+	_menu_save()
+
+
+func _on_cycle_cap(_b) -> void:
+	var opts: Array = [30, 60, 90]
+	var i: int = opts.find(int(Data.CAP_SET))
+	Data.CAP_SET = int(opts[(i + 1) % opts.size()])
+	_menu_sync_texts()
+	_menu_save()
+
+
+func _on_cycle_res(_b) -> void:
+	var opts: Array = [1.0, 0.8, 0.65]
+	var i: int = 0
+	for k in opts.size():
+		if is_equal_approx(float(opts[k]), float(Data.RES_SCALE)):
+			i = k
+	Data.RES_SCALE = float(opts[(i + 1) % opts.size()])
+	if game != null:
+		game.get_viewport().scaling_3d_scale = float(Data.RES_SCALE)
+	_menu_sync_texts()
+	_menu_save()
+
+
+func refresh_preview() -> void:
+	if game == null:
+		return
+	terrain_tex = Art.minimap_tex(game.world)
+	if preview_rect != null:
+		preview_rect.texture = terrain_tex
 
 
 func _on_cycle_ai(btn: Button) -> void:
@@ -708,6 +861,8 @@ func _on_cycle_ai(btn: Button) -> void:
 	if game != null:
 		game.ai_level = int(Data.AI_LEVEL)
 	btn.text = "AI: " + str(Data.AI_NAMES[int(Data.AI_LEVEL)])
+	if game != null:
+		game._save_settings()
 
 
 func _on_pause() -> void:
@@ -719,7 +874,7 @@ func _on_pause() -> void:
 func _on_deploy() -> void:
 	if game != null:
 		game.audio.play("order", Vector2.ZERO, -4.0)
-		game.start_game()
+		game.deploy_pressed()
 
 
 func _on_deploy_again() -> void:
@@ -798,7 +953,7 @@ func _refresh_build_buttons() -> void:
 	for u in game.units:
 		if u.alive and u.team == 0:
 			count += 1
-	var at_cap: bool = count + q.size() >= Data.UNIT_CAP
+	var at_cap: bool = count + q.size() >= Data.unit_cap()
 	for id in build_buttons.keys():
 		var b: Button = build_buttons[id]
 		var def: Dictionary = Data.UNITS[id]
@@ -807,7 +962,7 @@ func _refresh_build_buttons() -> void:
 		b.disabled = not ok
 		b.text = "%s\n%s · %ds" % [str(def["name"]), Data.cost_text(str(id)), int(def["time"])]
 	if q.is_empty():
-		lbl_queue.text = "Production queue: idle  (%d/%d units)" % [count, Data.UNIT_CAP]
+		lbl_queue.text = "Production queue: idle  (%d/%d units)" % [count, Data.unit_cap()]
 	else:
 		var first: String = str(q[0])
 		var frac: float = clampf(float(game.prod_timer[0]) / maxf(float(Data.UNITS[first]["time"]), 0.01), 0.0, 1.0)
@@ -815,7 +970,7 @@ func _refresh_build_buttons() -> void:
 		var n: int = int(frac * 10.0)
 		for i in 10:
 			bars += "█" if i < n else "░"
-		lbl_queue.text = "%s %s  +%d queued  (%d/%d)" % [str(Data.UNITS[first]["name"]), bars, q.size() - 1, count, Data.UNIT_CAP]
+		lbl_queue.text = "%s %s  +%d queued  (%d/%d)" % [str(Data.UNITS[first]["name"]), bars, q.size() - 1, count, Data.unit_cap()]
 
 
 func _refresh_order_buttons() -> void:
@@ -864,6 +1019,9 @@ func _process(delta: float) -> void:
 		if goals_panel != null:
 			goals_panel.visible = playing
 			goals_panel.queue_redraw()
+		if killfeed_panel != null:
+			killfeed_panel.visible = playing
+			killfeed_panel.queue_redraw()
 		if lbl_groups != null:
 			lbl_groups.visible = playing
 			var parts: Array = []
@@ -949,9 +1107,24 @@ func _refresh_top() -> void:
 	for u in game.units:
 		if u.alive and u.team == 0:
 			count += 1
-	lbl_cap.text = "UNITS %d/%d" % [count, Data.UNIT_CAP]
+	lbl_cap.text = "UNITS %d/%d" % [count, Data.unit_cap()]
 	var oc: Dictionary = game.objective_control()
-	lbl_vp.text = "VP %d:%d  GROUND %d/%d" % [int(float(game.vp[0])), int(float(game.vp[1])), int(oc[0]), int(oc["total"])]
+	if game.mission == "mission_stand":
+		var left: int = maxi(0, 300 - int(game.time_s))
+		lbl_vp.text = "HOLD %d:%02d" % [int(left / 60), left % 60]
+	elif game.mission == "mission_town":
+		var hn: int = 0
+		var h0: int = 0
+		for b in game.world.buildings:
+			if b.alive and b.kind == "house" and b.town_id == 0:
+				hn += 1
+				if b.team == 0:
+					h0 += 1
+		lbl_vp.text = "ALDENHOF %d/%d  VP %d:%d" % [h0, hn, int(float(game.vp[0])), int(float(game.vp[1]))]
+	elif game.mission == "mission_river":
+		lbl_vp.text = "VP %d:%.0f / %.0f  GROUND %d/%d" % [int(float(game.vp[0])), float(game.vp[1]), float(game.vp_win_value), int(oc[0]), int(oc["total"])]
+	else:
+		lbl_vp.text = "VP %d:%d  GROUND %d/%d" % [int(float(game.vp[0])), int(float(game.vp[1])), int(oc[0]), int(oc["total"])]
 	var ts: int = int(game.time_s)
 	lbl_time.text = "%02d:%02d" % [int(ts / 60), ts % 60]
 

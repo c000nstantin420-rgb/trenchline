@@ -52,6 +52,7 @@ var reveal_t: float = 0.0
 var immobilized_t: float = 0.0
 var order_q: Array = []
 var rearm_t: float = 0.0
+var ammo_mode: String = "ap"
 var _ammo_warned: bool = false
 var _fuel_warned: bool = false
 var _bat_warned: bool = false
@@ -641,6 +642,16 @@ func _step_move(dt: float) -> bool:
 				path_i = 0
 				break
 		position += dv / d * step
+		if role == "veh" or role == "arty":
+			var mc: Vector2i = cell()
+			var mi: int = mc.y * Data.MAPW + mc.x
+			if game.world.mines.has(mi) and int(game.world.mines[mi]) != team:
+				game.mine_trigger(mc.x, mc.y)
+				if not alive:
+					return false
+				path = PackedVector2Array()
+				path_i = 0
+				break
 		last_dir = dv
 		remaining -= step
 		moved += step
@@ -1261,6 +1272,16 @@ func _acquire():
 	return best
 
 
+func _eff_weapon(w: Dictionary) -> Dictionary:
+	if kind == "tank" and ammo_mode == "he" and str(w.get("kind", "")) == "shell" and float(w.get("ap", 0.0)) >= 80.0:
+		var w2: Dictionary = w.duplicate()
+		w2["dmg"] = float(w.get("dmg", 100.0)) * 1.15
+		w2["ap"] = 22.0
+		w2["blast"] = float(w.get("blast", 0.0)) + 42.0
+		return w2
+	return w
+
+
 func _fire_direct(i: int, w: Dictionary, t) -> void:
 	var cost: float = float(w.get("cost", 0.0))
 	ammo = maxf(0.0, ammo - cost)
@@ -1271,7 +1292,7 @@ func _fire_direct(i: int, w: Dictionary, t) -> void:
 	if k == "bullet":
 		game.fire_bullet(self, t, w, i)
 	elif k == "shell":
-		game.fire_shell(self, t, w)
+		game.fire_shell(self, t, _eff_weapon(w))
 	elif k == "atgm":
 		game.fire_shell(self, t, w)
 

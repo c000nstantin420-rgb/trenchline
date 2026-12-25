@@ -2,6 +2,7 @@ extends Node2D
 ## Fx.gd — transient effects + selection/health overlays, projected world→screen through View3d.
 
 var view = null
+var game = null
 
 var tracers: Array = []
 var explosions: Array = []
@@ -17,6 +18,7 @@ var ghost: Dictionary = {}
 var drag_on: bool = false
 var drag_rect: Rect2 = Rect2()
 var hover: Dictionary = {}
+var aim: Dictionary = {}
 
 var _font: Font = null
 
@@ -87,6 +89,23 @@ func _circ(wpos: Vector2, r_px: float, n: int = 18) -> PackedVector2Array:
 	return pts
 
 
+func _draw_smokes() -> void:
+	if game == null:
+		return
+	for sm in game.smokes:
+		var tt: float = float(sm["t"])
+		var dur: float = float(sm["dur"])
+		var grow: float = clampf(tt / 1.2, 0.0, 1.0)
+		var fade: float = clampf((dur - tt) / 2.5, 0.0, 1.0)
+		if fade <= 0.0:
+			continue
+		var rr: float = float(sm["r"]) * grow
+		var sp: Vector2 = sm["pos"]
+		draw_colored_polygon(_circ(sp, rr, 16), Color(0.58, 0.60, 0.62, 0.40 * fade))
+		draw_colored_polygon(_circ(sp + Vector2(rr * 0.35, -rr * 0.2), rr * 0.62, 12), Color(0.66, 0.68, 0.70, 0.36 * fade))
+		draw_colored_polygon(_circ(sp + Vector2(-rr * 0.3, rr * 0.25), rr * 0.55, 12), Color(0.48, 0.50, 0.52, 0.34 * fade))
+
+
 func _circ_line(wpos: Vector2, r_px: float, col: Color, w: float, n: int = 16) -> void:
 	var pts: PackedVector2Array = _circ(wpos, r_px, n)
 	pts.append(pts[0])
@@ -96,6 +115,13 @@ func _circ_line(wpos: Vector2, r_px: float, col: Color, w: float, n: int = 16) -
 func _draw() -> void:
 	if view == null:
 		return
+	_draw_smokes()
+	if not aim.is_empty():
+		var ap: Vector2 = aim["pos"]
+		var ar: float = float(aim["r"])
+		draw_colored_polygon(_circ(ap, ar, 18), Color(1.0, 0.45, 0.2, 0.10))
+		_circ_line(ap, ar, Color(1.0, 0.55, 0.3, 0.75), 1.4, 20)
+		_circ_line(ap, 8.0, Color(1.0, 0.55, 0.3, 0.9), 1.6, 8)
 	for tr in tracers:
 		var k: float = float(tr["t"]) / float(tr["dur"])
 		var a: Color = tr["col"]

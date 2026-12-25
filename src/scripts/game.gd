@@ -75,6 +75,14 @@ var _fps_acc: float = 0.0
 var _fps_n: int = 0
 var _fps_grace: float = 0.0
 var _fps_bad: int = 0
+var killfeed: Array = []
+var smokes: Array = []
+var vp_win_value: float = 100.0
+var mission: String = "skirmish"
+var last_arty_pos: Vector2 = Vector2.ZERO
+var last_arty_time: float = -999.0
+var _boot_map: String = "valley"
+var _boot_seed: int = 0
 var _last_click_ms: int = 0
 var _last_click_kind: String = ""
 var gfx_quality: int = 1
@@ -119,6 +127,9 @@ func _web_status(delta: float) -> void:
 
 func _ready() -> void:
 	_rng.seed = 555
+	_load_settings()
+	_boot_map = Data.MAP_ID
+	_boot_seed = Data.MAP_SEED
 	camera = Camera2D.new()
 	camera.limit_left = 0
 	camera.limit_top = 0
@@ -129,6 +140,7 @@ func _ready() -> void:
 
 	world = WorldScript.new()
 	add_child(world)
+	world.smokes_ref = smokes
 	world.build()
 	world.visible = false
 
@@ -139,6 +151,7 @@ func _ready() -> void:
 
 	fx = FxScript.new()
 	fx.view = view3d
+	fx.game = self
 	var fxl := CanvasLayer.new()
 	fxl.layer = 0
 	add_child(fxl)
@@ -150,6 +163,8 @@ func _ready() -> void:
 	audio = AudioScript.new()
 	add_child(audio)
 	audio.warm()
+	if bool(_settings_muted):
+		audio.set_muted(true)
 
 	pools = [Data.POOL_START[0].duplicate(), Data.POOL_START[1].duplicate()]
 	stats = {"kills": [0, 0], "built": [0, 0], "lost": [0, 0], "sk": [0, 0]}
@@ -157,6 +172,7 @@ func _ready() -> void:
 	ai = AiScript.new()
 	ai.setup(self, Data.OPFOR)
 
+	get_viewport().scaling_3d_scale = clampf(float(Data.RES_SCALE), 0.5, 1.0)
 	hud = HudScript.new()
 	add_child(hud)
 	hud.setup(self)
@@ -192,7 +208,16 @@ func start_game() -> void:
 	paused = false
 	time_s = 0.0
 	winner = -1
+	mission = str(Data.MODE)
+	vp_win_value = 100.0
+	smokes.clear()
+	killfeed.clear()
+	last_arty_time = -999.0
+	var smul: float = float([0.6, 1.0, 1.6][clampi(int(Data.START_RES), 0, 2)])
 	pools = [Data.POOL_START[0].duplicate(), Data.POOL_START[1].duplicate()]
+	for t0 in 2:
+		for k0 in pools[t0].keys():
+			pools[t0][k0] = float(pools[t0][k0]) * smul
 	vp = [0.0, 0.0]
 	_vp_acc = 0.0
 	soldiers.clear()
@@ -210,9 +235,10 @@ func start_game() -> void:
 	if op_hq != null:
 		_spawn_start(Data.OPFOR, op_hq)
 		_spawn_vanguard(op_hq, nato_hq)
+	_apply_scenario(nato_hq, op_hq)
 	fog.compute(self)
 	audio.start_music()
-	notify("Battlegroup deployed — take ground, win the victory points or storm the OPFOR HQ", Color(0.55, 0.9, 1.0))
+	notify(_scenario_banner(), Color(0.55, 0.9, 1.0))
 
 
 func restart() -> void:
@@ -229,6 +255,108 @@ func _spawn_start(team: int, hq) -> void:
 		var fwd: float = 190.0 + float(i / 3) * 90.0
 		var pos: Vector2 = world.nearest_free_point(hq.position + dir * fwd + right * lateral)
 		spawn_unit(str(roster[i]), team, pos)
+
+
+func _scenario_banner() -> String:
+	match mission:
+		"mission_river":
+			return "CROSSING — bridges are few: take 45 victory points or storm the OPFOR HQ"
+		"mission_town":
+			return "ALDENHOF — clear the town: capture every house (or win by VP / HQ)"
+		"mission_stand":
+			return "LAST STAND — hold out for 5:00 against OPFOR waves (Hard)"
+	return "Battlegroup deployed — take ground, win the victory points or storm the OPFOR HQ"
+
+
+func _apply_scenario(nato_hq, op_hq) -> void:
+	match mission:
+		"mission_river":
+			vp_win_value = 45.0
+		"mission_town":
+			if world.towns.size() > 0:
+				var town0: Dictionary = world.towns[0]
+				var cx0: float = float(town0.get("cx", 118)) * float(Data.TS)
+				var cy0: float = float(town0.get("cy", 100)) * float(Data.TS)
+				var hs: Array = town0.get("houses", []).duplicate()
+				hs.sort_custom(func(a, b): return a.position.distance_to(Vector2(cx0, cy0)) < b.position.distance_to(Vector2(cx0, cy0)))
+				var placed: int = 0
+				for h in hs:
+					if placed >= 4:
+						break
+					if not h.alive:
+						continue
+					var gu = spawn_unit("rifle", Data.OPFOR, world.nearest_free_point(h.position + Vector2(0, 46)))
+					if gu != null:
+						gu.order_garrison(h)
+					placed += 1
+		"mission_stand":
+			ai_level = 2
+			if nato_hq != null:
+				var base: Vector2i = world.cell_of(nato_hq.position)
+				var nb: int = 0
+				for off in [Vector2i(7, -4), Vector2i(6, 4), Vector2i(9, 1)]:
+					var c: Vector2i = base + off
+					if world.can_place("bunker", c.x, c.y):
+						world.add_building("bunker", c.x, c.y, Data.NATO)
+						nb += 1
+						if nb >= 2:
+							break
+				for k in 2:
+					spawn_unit("engineer", Data.NATO, world.nearest_free_point(nato_hq.position + Vector2(-70 + 50 * k, 72)))
+
+
+func _load_settings() -> void:
+	if DisplayServer.get_name() == "headless":
+		return
+	var cf := ConfigFile.new()
+	if cf.load("user://settings.cfg") != OK:
+		return
+	Data.AI_LEVEL = clampi(int(cf.get_value("game", "ai", Data.AI_LEVEL)), 0, 2)
+	var mid: String = str(cf.get_value("game", "map", Data.MAP_ID))
+	if mid in Data.MAPS:
+		Data.MAP_ID = mid
+	Data.MAP_SEED = int(cf.get_value("game", "seed", Data.MAP_SEED))
+	var md: String = str(cf.get_value("game", "mode", Data.MODE))
+	if md in Data.MODES:
+		Data.MODE = md
+	Data.START_RES = clampi(int(cf.get_value("game", "start_res", Data.START_RES)), 0, 2)
+	Data.CAP_SET = clampi(int(cf.get_value("game", "cap", Data.CAP_SET)), 20, 120)
+	Data.RES_SCALE = clampf(float(cf.get_value("game", "res", Data.RES_SCALE)), 0.5, 1.0)
+	_settings_muted = bool(cf.get_value("audio", "muted", false))
+
+
+var _settings_muted: bool = false
+
+
+func _save_settings() -> void:
+	if DisplayServer.get_name() == "headless" or manual_sim:
+		return
+	var cf := ConfigFile.new()
+	cf.set_value("game", "ai", int(Data.AI_LEVEL))
+	cf.set_value("game", "map", str(Data.MAP_ID))
+	cf.set_value("game", "seed", int(Data.MAP_SEED))
+	cf.set_value("game", "mode", str(Data.MODE))
+	cf.set_value("game", "start_res", int(Data.START_RES))
+	cf.set_value("game", "cap", int(Data.CAP_SET))
+	cf.set_value("game", "res", float(Data.RES_SCALE))
+	cf.set_value("audio", "muted", bool(audio != null and audio.muted))
+	cf.save("user://settings.cfg")
+
+
+func deploy_pressed() -> void:
+	_save_settings()
+	if Data.MAP_ID != _boot_map or Data.MAP_SEED != _boot_seed:
+		restart()
+	else:
+		start_game()
+
+
+func preview_map() -> void:
+	if state != "menu":
+		return
+	world.generate(Data.MAP_ID, Data.MAP_SEED)
+	if hud != null:
+		hud.refresh_preview()
 
 
 func _spawn_vanguard(op_hq, nato_hq) -> void:
@@ -314,6 +442,7 @@ func sim_step(dt: float) -> void:
 	_update_projectiles(dt)
 	_update_arty(dt)
 	_update_nades(dt)
+	_update_smokes(dt)
 	_pontoon_acc += dt
 	if _pontoon_acc >= 0.25:
 		var pdt: float = _pontoon_acc
@@ -409,6 +538,70 @@ func _update_nades(dt: float) -> void:
 		i -= 1
 
 
+func throw_smoke(pos: Vector2, r: float = 78.0, dur: float = 14.0, team: int = 0) -> void:
+	smokes.append({"pos": pos, "r": r, "t": 0.0, "dur": dur, "team": team})
+	audio.play("click", pos, -10.0, 0.7)
+
+
+func order_selected_smoke() -> void:
+	var n: int = 0
+	for u in sel:
+		if not u.alive or u.role != "inf":
+			continue
+		for sd in u.soldiers:
+			if sd.alive and sd.grenades > 0:
+				sd.grenades -= 1
+				throw_smoke(u.position + Vector2.from_angle(u.heading) * 46.0, 78.0, 14.0, u.team)
+				fx.ring(u.position, 26.0, Color(0.78, 0.8, 0.82, 0.65), 0.4)
+				n += 1
+				break
+	if n > 0:
+		audio.play("order", Vector2.ZERO, -8.0)
+	else:
+		notify("No smoke grenades available (infantry only)", Color(1.0, 0.75, 0.45))
+
+
+func toggle_ammo_mode() -> void:
+	var n: int = 0
+	var mode_now: String = ""
+	for u in sel:
+		if u.alive and u.kind == "tank":
+			u.ammo_mode = "he" if u.ammo_mode == "ap" else "ap"
+			u._ammo_warned = false
+			mode_now = u.ammo_mode
+			n += 1
+	if n > 0:
+		notify("Tank shells: " + ("HE — area blast vs infantry/buildings" if mode_now == "he" else "AP — anti-armour"), Color(0.85, 0.9, 1.0))
+		audio.play("click", Vector2.ZERO, -10.0)
+
+
+func mine_trigger(cx: int, cy: int) -> void:
+	var i: int = cy * Data.MAPW + cx
+	if not world.mines.has(i):
+		return
+	var mteam: int = int(world.mines[i])
+	if not world.remove_mine_at(cx, cy):
+		return
+	var cp: Vector2 = world.tile_center(Vector2i(cx, cy))
+	explode(cp, Data.MINE_BLAST, Data.MINE_DMG, Data.MINE_AP, mteam, null)
+	audio.play("explode", cp, 0.0)
+
+
+func _update_smokes(dt: float) -> void:
+	var i: int = smokes.size() - 1
+	while i >= 0:
+		smokes[i]["t"] = float(smokes[i]["t"]) + dt
+		if float(smokes[i]["t"]) >= float(smokes[i]["dur"]):
+			smokes.remove_at(i)
+		i -= 1
+
+
+func add_kf(txt: String, good: bool) -> void:
+	killfeed.append({"txt": txt, "good": good, "t": time_s})
+	if killfeed.size() > 6:
+		killfeed.pop_front()
+
+
 func _pontoon_tick(dt: float) -> void:
 	for k in world.pontoon_t.keys():
 		var nt: float = float(world.pontoon_t[k]) - dt
@@ -444,6 +637,7 @@ func toggle_gfx() -> void:
 	if view3d != null:
 		view3d.apply_gfx(gfx_quality)
 	notify("Shadows " + ("ON" if gfx_quality > 0 else "OFF"), Color(0.75, 0.9, 1.0))
+	_save_settings()
 
 
 func on_soldier_died(s) -> void:
@@ -456,6 +650,21 @@ func on_soldier_died(s) -> void:
 func _vp_step(dt: float) -> void:
 	if state != "play":
 		return
+	if mission == "mission_stand":
+		if time_s >= 300.0 and winner < 0:
+			end_game(0)
+		return
+	if mission == "mission_town" and winner < 0:
+		var hn: int = 0
+		var h0: int = 0
+		for b in world.buildings:
+			if b.alive and b.kind == "house" and b.town_id == 0:
+				hn += 1
+				if b.team == 0:
+					h0 += 1
+		if hn > 0 and h0 >= hn:
+			end_game(0)
+			return
 	var oc: Dictionary = objective_control()
 	var total: float = float(oc["total"])
 	if total <= 0.0:
@@ -466,9 +675,9 @@ func _vp_step(dt: float) -> void:
 			vp[t] = minf(Data.VP_WIN, float(vp[t]) + rate * dt)
 	if float(oc[0]) > 0.0:
 		goal("zone")
-	if float(vp[0]) >= Data.VP_WIN and winner < 0:
+	if float(vp[0]) >= vp_win_value and winner < 0:
 		end_game(0)
-	elif float(vp[1]) >= Data.VP_WIN and winner < 0:
+	elif float(vp[1]) >= vp_win_value and winner < 0:
 		end_game(1)
 
 
@@ -848,9 +1057,9 @@ func queue_build(team: int, id: String, silent: bool = false) -> bool:
 	for u in units:
 		if u.alive and u.team == team:
 			count += 1
-	if count + q.size() >= Data.UNIT_CAP:
+	if count + q.size() >= Data.unit_cap():
 		if not silent and team == 0:
-			notify("Unit cap reached (%d)" % Data.UNIT_CAP, Color(1, 0.75, 0.4))
+			notify("Unit cap reached (%d)" % Data.unit_cap(), Color(1, 0.75, 0.4))
 		return false
 	var pool: Dictionary = pools[team]
 	var cost: Dictionary = Data.UNITS[id]["cost"]
@@ -911,6 +1120,10 @@ func work_cell_ok(job: String, c: Vector2i) -> bool:
 			return g == Data.G_WATER and s != Data.S_BRIDGE and s != Data.S_PONTOON
 		"pontoon":
 			return g == Data.G_WATER and s == Data.S_NONE
+		"mines":
+			return s == Data.S_NONE and g != Data.G_WATER and not world.mines.has(c.y * Data.MAPW + c.x)
+		"demine":
+			return world.mines.has(c.y * Data.MAPW + c.x)
 		"demolish":
 			return s == Data.S_BRIDGE
 	return false
@@ -932,6 +1145,10 @@ func finish_work(u, job: String, c: Vector2i) -> void:
 			ok = world.set_bridge(c.x, c.y)
 		"pontoon":
 			ok = world.set_pontoon(c.x, c.y, u.team)
+		"mines":
+			ok = world.add_mine(c.x, c.y, u.team)
+		"demine":
+			ok = world.remove_mine_at(c.x, c.y)
 		"demolish":
 			if world.collapse_bridge(c.x, c.y):
 				_bridge_collapsed(c.x, c.y)
@@ -974,13 +1191,17 @@ func fire_bullet(src, t, w: Dictionary, _i: int) -> void:
 		var sc: Vector2i = src.cell()
 		if world.ground_at(sc.x, sc.y) == Data.G_TOWN:
 			dmg *= Data.TOWN_INF_DMG
+	if src.get("suppress") != null and float(src.suppress) > 0.5:
+		dmg *= 0.55
 	var hit: Vector2 = to + Vector2(_rng.randf_range(-6, 6), _rng.randf_range(-6, 6))
 	var bvis: bool = int(src.team) == 0 or _fx_vis(from) or _fx_vis(hit)
 	if bvis and randf() < 0.7:
 		fx.tracer(from, hit, Color(1.0, 0.88, 0.5), 1.5)
 	if bvis and randf() < 0.35:
 		fx.tracer(from, hit.lerp(from, 0.35), Color(1.0, 0.78, 0.4), 1.2)
-	t.take_damage(dmg, float(w.get("ap", 1.0)), src.position, "direct", self)
+	var applied_b: float = t.take_damage(dmg, float(w.get("ap", 1.0)), src.position, "direct", self)
+	if int(src.team) == 0 and applied_b > 0.4 and not is_sol:
+		fx.ring(to, 8.0, Color(1, 1, 1, 0.9), 0.12)
 	var snd: String = ""
 	if is_sol:
 		snd = str(w.get("sound", "rifle"))
@@ -1033,6 +1254,9 @@ func fire_arty(src, pos: Vector2, w: Dictionary) -> void:
 		})
 		if int(src.team) == 0 or _fx_vis(from) or _fx_vis(aim):
 			fx.arc(from, aim, dur)
+	if int(src.team) == 0:
+		last_arty_pos = src.position
+		last_arty_time = time_s
 	audio.play("cannon", from, 2.0, _rng.randf_range(0.9, 1.0))
 
 
@@ -1071,6 +1295,8 @@ func _impact_shell(p: Dictionary) -> void:
 		if tg.position.distance_to(pos) <= r:
 			direct = true
 			var applied: float = tg.take_damage(float(p["dmg"]), float(p["ap"]), p["src_pos"], "direct", self)
+			if int(p.get("team", 0)) == 0 and applied > 0.0:
+				fx.ring(pos, 9.0, Color(1, 1, 1, 0.9), 0.14)
 			if applied <= 0.0:
 				if int(p.get("team", 0)) == 0 or _fx_vis(pos):
 					fx.ring(pos, 10.0, Color(1, 0.95, 0.8), 0.25)
@@ -1174,6 +1400,8 @@ func explode(pos: Vector2, radius: float, dmg: float, ap: float, team: int, excl
 
 
 func on_unit_died(u) -> void:
+	if state == "play":
+		add_kf(str(u.def.get("name", u.kind)) + (" destroyed" if u.team == 1 else " lost"), u.team == 1)
 	if u.team == 0 and state == "play":
 		if time_s - _lost_t > 2.5:
 			_lost_t = time_s
@@ -1233,6 +1461,8 @@ func add_ping(pos: Vector2, col: Color = Color(1.0, 0.85, 0.4)) -> void:
 
 
 func on_building_destroyed(b) -> void:
+	if state == "play" and b.team >= 0:
+		add_kf(str(b.display_name()) + (" destroyed" if b.team == 1 else " lost"), b.team == 1)
 	if b.team == 0 or _fx_vis(b.position):
 		fx.explosion(b.position, 80.0, true)
 	audio.play("explode_big", b.position, 2.0)
@@ -1649,14 +1879,14 @@ func _mode_click_press(pos: Vector2) -> void:
 			audio.play("order", Vector2.ZERO, -8.0)
 			mode = ""
 			_ghost_clear()
-		"trench", "rail", "bridge", "pontoon":
+		"trench", "rail", "bridge", "pontoon", "mines", "demine":
 			line_start = world.cell_of(pos)
 		_:
 			pass
 
 
 func _mode_click_release(pos: Vector2) -> void:
-	if mode == "trench" or mode == "rail" or mode == "bridge" or mode == "pontoon":
+	if mode == "trench" or mode == "rail" or mode == "bridge" or mode == "pontoon" or mode == "mines" or mode == "demine":
 		var a: Vector2i = line_start
 		var b: Vector2i = world.cell_of(pos)
 		line_start = Vector2i(-1, -1)
@@ -1856,6 +2086,14 @@ func _input(event: InputEvent) -> void:
 				set_mode("demolish")
 			KEY_P:
 				set_mode("pontoon")
+			KEY_M:
+				set_mode("mines")
+			KEY_N:
+				set_mode("demine")
+			KEY_U:
+				order_selected_smoke()
+			KEY_V:
+				toggle_ammo_mode()
 			KEY_J:
 				toggle_gfx()
 		if ke.keycode >= KEY_1 and ke.keycode <= KEY_9:
@@ -2022,6 +2260,14 @@ func _update_overlays() -> void:
 			bars.append({"pos": top + Vector2(0, 8.0), "anchor": u.position, "dy": 14.0, "w": 26.0, "frac": u.ammo / u.max_ammo, "col": Color(0.55, 0.85, 1.0)})
 		if is_sel and u.max_battery > 0.0:
 			bars.append({"pos": top + Vector2(0, 8.0), "anchor": u.position, "dy": 21.0, "w": 26.0, "frac": maxf(0.0, u.battery / u.max_battery), "col": Color(0.85, 0.95, 0.4)})
+		var sup: float = u.suppress
+		if u.role == "inf":
+			sup = 0.0
+			for sd in u.soldiers:
+				if sd.alive and sd.suppress > sup:
+					sup = sd.suppress
+		if sup > 0.2:
+			bars.append({"pos": top + Vector2(0, 16.0), "anchor": u.position, "dy": 28.0, "w": 26.0, "frac": clampf(sup / 2.0, 0.0, 1.0), "col": Color(1.0, 0.95, 0.4) if sup < 1.1 else Color(1.0, 0.45, 0.2)})
 		var ot: String = str(u.order.get("type", "idle"))
 		if ot == "work":
 			var jd: Dictionary = Data.ENG_JOBS.get(str(u.order.get("job", "trench")), {})
@@ -2061,6 +2307,15 @@ func _update_overlays() -> void:
 		fx.drag_rect = rect
 	else:
 		fx.drag_on = false
+	# artillery aim preview
+	fx.aim = {}
+	for u in sel:
+		if u.alive and u.has_arty_weapon():
+			var wa: Dictionary = u._arty_weapon()
+			var dmin: float = float(wa.get("min_range", 0.0))
+			if mouse_world.distance_to(u.position) >= dmin:
+				fx.aim = {"pos": mouse_world, "r": float(wa.get("blast", 40.0))}
+			break
 	# build ghost
 	fx.ghost = {}
 	if mode == "depot" or mode == "bunker":
@@ -2074,10 +2329,10 @@ func _update_overlays() -> void:
 			"rect": Rect2(Vector2(anchor.x * TS, anchor.y * TS), Vector2(w * TS, h * TS)),
 			"ok": ok,
 		}
-	elif mode in ["trench", "rail", "bridge", "pontoon"] and line_start.x >= 0:
+	elif mode in ["trench", "rail", "bridge", "pontoon", "mines", "demine"] and line_start.x >= 0:
 		var hov: Vector2i = world.cell_of(mouse_world)
 		fx.ghost = {
-			"tex": Art.tile_icon({"trench": "trench", "rail": "rail", "bridge": "bridge", "pontoon": "bridge"}[mode]),
+			"tex": Art.tile_icon({"trench": "trench", "rail": "rail", "bridge": "bridge", "pontoon": "bridge", "mines": "trench", "demine": "trench"}[mode]),
 			"rect": Rect2(Vector2(hov.x * TS, hov.y * TS), Vector2(TS, TS)),
 			"ok": work_cell_ok(mode, hov),
 		}

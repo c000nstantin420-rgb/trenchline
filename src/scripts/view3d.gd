@@ -24,6 +24,8 @@ var ovl_mat: ShaderMaterial
 var ground_tex: ImageTexture
 var hmap_tex: ImageTexture
 var _trees2: MultiMeshInstance3D
+var _soldier_buckets: Dictionary = {}
+var _soldier_prev: Dictionary = {}
 var _smoke_acc: float = 0.0
 var fog_img: Image
 var fog_tex: ImageTexture
@@ -66,8 +68,9 @@ func _ready() -> void:
 	add_child(we)
 
 	_make_terrain_mats()
-	fog_img = Image.create(Data.MAPW * 2, Data.MAPH * 2, false, Image.FORMAT_RGBA8)
+	fog_img = Image.create(Data.MAPW * 2, Data.MAPH * 2, true, Image.FORMAT_RGBA8)
 	fog_img.fill(Color(0, 0, 0, 1))
+	fog_img.generate_mipmaps()
 	fog_tex = ImageTexture.create_from_image(fog_img)
 	terrain_mat.set_shader_parameter("fog3d", fog_tex)
 	trees_mat.set_shader_parameter("fog3d", fog_tex)
@@ -694,8 +697,10 @@ func _update_fog() -> void:
 		data[i * 4 + 1] = 255 if e0[i] != 0 else 0
 		data[i * 4 + 2] = 0
 		data[i * 4 + 3] = 255
-	fog_img = Image.create_from_data(Data.MAPW, Data.MAPH, false, Image.FORMAT_RGBA8, data)
-	fog_img.resize(Data.MAPW * 2, Data.MAPH * 2, Image.INTERPOLATE_BILINEAR)
+	var base: Image = Image.create_from_data(Data.MAPW, Data.MAPH, false, Image.FORMAT_RGBA8, data)
+	base.resize(Data.MAPW * 2, Data.MAPH * 2, Image.INTERPOLATE_BILINEAR)
+	fog_img = Image.create(Data.MAPW * 2, Data.MAPH * 2, true, Image.FORMAT_RGBA8)
+	fog_img.blit_rect(base, Rect2i(0, 0, Data.MAPW * 2, Data.MAPH * 2), Vector2i.ZERO)
 	fog_img.generate_mipmaps()
 	fog_tex.update(fog_img)
 
@@ -726,10 +731,14 @@ func _process(delta: float) -> void:
 				if u.alive and u.visible and u.role != "inf" and u.hp < u.max_hp * 0.5:
 					if u.team == 0 or game.unit_visible_to(u, 0):
 						game.fx.smoke(u.position + Vector2(4, -2), 1.4, 5.0, Color(0.13, 0.13, 0.14, 0.5))
+						if u.hp < u.max_hp * 0.25:
+							game.fx.smoke(u.position + Vector2(-5, 2), 0.8, 4.0, Color(1.0, 0.55, 0.15, 0.55))
 			for b in game.world.buildings:
-				if b.alive and b.hp < b.max_hp * 0.5:
+				if b.alive and b.hp < b.max_hp * 0.55:
 					if b.team == 0 or game.fog.explored_at(0, Vector2i(b.cx + int(b.w / 2), b.cy + int(b.h / 2))):
 						game.fx.smoke(b.position + Vector2(float(b.w) * 7.0, -float(b.h) * 6.0), 1.6, 9.0, Color(0.14, 0.14, 0.15, 0.5))
+						if b.hp < b.max_hp * 0.30:
+							game.fx.smoke(b.position + Vector2(float(b.w) * 4.0, -float(b.h) * 3.0), 0.9, 6.0, Color(1.0, 0.52, 0.14, 0.6))
 
 
 func apply_gfx(q: int) -> void:
@@ -809,13 +818,38 @@ func _cyl(parent: Node3D, r: float, ln: float, pos: Vector3, mat: Material, rot:
 	return mi
 
 
+func _ruin_building(b, ent: Dictionary) -> void:
+	var root: Node3D = ent["root"]
+	for ch in root.get_children():
+		if ch is MeshInstance3D:
+			ch.visible = false
+		elif ch is Node3D:
+			for c2 in ch.get_children():
+				if c2 is MeshInstance3D:
+					c2.visible = false
+	var rb: StandardMaterial3D = _mat("brick_ruin", Color(0.34, 0.30, 0.27))
+	var rd: StandardMaterial3D = _mat("brick_ruin2", Color(0.22, 0.19, 0.17))
+	var w3: float = float(b.w) * 0.44
+	var d3: float = float(b.h) * 0.44
+	_box(root, Vector3(w3 * 1.9, 0.2, d3 * 1.9), Vector3(0, 0.1, 0), rd)
+	_box(root, Vector3(w3 * 1.1, 0.3, d3 * 0.8), Vector3(w3 * 0.25, 0.27, -d3 * 0.2), rb, Vector3(0.3, 0.2, 0.0))
+	_box(root, Vector3(w3 * 0.7, 0.24, d3 * 0.9), Vector3(-w3 * 0.4, 0.22, d3 * 0.15), rb, Vector3(-0.25, -0.4, 0.0))
+	_box(root, Vector3(w3 * 0.42, 0.55, d3 * 0.3), Vector3(-w3 * 0.6, 0.27, -d3 * 0.5), rb)
+
+
 func _sync_buildings() -> void:
 	for k in bld_nodes.keys():
-		if not is_instance_valid(k) or not k.alive or not game.world.buildings.has(k):
-			var dead = bld_nodes[k]
+		if not is_instance_valid(k) or not game.world.buildings.has(k):
+			var gone = bld_nodes[k]
 			bld_nodes.erase(k)
-			if is_instance_valid(dead):
-				dead.queue_free()
+			if is_instance_valid(gone):
+				gone["root"].queue_free()
+			continue
+		if not k.alive:
+			var dent = bld_nodes[k]
+			if is_instance_valid(dent) and not bool(dent.get("ruined", false)):
+				dent["ruined"] = true
+				_ruin_building(k, dent)
 	var w = game.world
 	for b in w.buildings:
 		if not b.alive or not is_instance_valid(b):
@@ -1076,6 +1110,13 @@ func _make_unit(u) -> Dictionary:
 			_cyl(turret, 0.03, 0.5, Vector3(0.32, 0.62, -0.12), dark, Vector3(0, 0, PI * 0.5 - 0.5))
 			_wheels(hull, 3, 0.44, 0.32, 0.14, 0.12, dark)
 			ent["turret"] = turret
+		"mortar":
+			_box(hull, Vector3(0.55, 0.1, 0.5), Vector3(0, 0.12, 0), tmat)
+			_box(hull, Vector3(0.36, 0.08, 0.34), Vector3(-0.08, 0.2, 0), dark)
+			_cyl(turret, 0.075, 1.05, Vector3(0.32, 0.62, 0), steel, Vector3(0, 0, PI * 0.5 - 0.85))
+			_cyl(turret, 0.09, 0.16, Vector3(0.42, 0.88, 0), dark, Vector3(0, 0, PI * 0.5 - 0.85))
+			_box(turret, Vector3(0.06, 0.34, 0.06), Vector3(0.08, 0.42, 0.14), dark, Vector3(0.4, 0, 0))
+			_box(turret, Vector3(0.06, 0.34, 0.06), Vector3(0.08, 0.42, -0.14), dark, Vector3(-0.4, 0, 0))
 		"recon":
 			_box(hull, Vector3(0.5, 0.1, 0.5), Vector3(0, 0.0, 0), steel)
 			_box(hull, Vector3(0.2, 0.08, 0.2), Vector3(0, 0.07, 0), acc)
@@ -1114,52 +1155,69 @@ func _soldier_mat(team: int, wclass: String) -> StandardMaterial3D:
 	return m
 
 
+func _soldier_bucket(team: int, wclass: String) -> Dictionary:
+	var key: String = "%d:%s" % [team, wclass]
+	if _soldier_buckets.has(key):
+		return _soldier_buckets[key]
+	var qm := QuadMesh.new()
+	qm.size = Vector2(0.52, 0.52)
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.mesh = qm
+	mm.instance_count = 256
+	var zero := Transform3D(Basis.IDENTITY.scaled(Vector3.ZERO), Vector3.ZERO)
+	for i in 256:
+		mm.set_instance_transform(i, zero)
+	var mmi := MultiMeshInstance3D.new()
+	mmi.multimesh = mm
+	mmi.material_override = _soldier_mat(team, wclass)
+	mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+	add_child(mmi)
+	var b: Dictionary = {"mm": mm, "mmi": mmi, "used": 0}
+	_soldier_buckets[key] = b
+	return b
+
+
 func _sync_soldiers() -> void:
-	for k in soldier_nodes.keys():
-		if not k.alive:
-			var sp0: Sprite3D = soldier_nodes[k]
-			soldier_nodes.erase(k)
-			if is_instance_valid(sp0):
-				sp0.queue_free()
-	var qmesh: QuadMesh = _rally.get("qmesh", null)
-	if qmesh == null:
-		qmesh = QuadMesh.new()
-		qmesh.size = Vector2(0.52, 0.52)
-		_rally["qmesh"] = qmesh
+	var t_ms: int = Time.get_ticks_msec()
+	for b in _soldier_buckets.values():
+		b["used"] = 0
 	for s in game.soldiers:
 		if not s.alive:
 			continue
-		var sp: MeshInstance3D = soldier_nodes.get(s, null)
-		if sp == null:
-			sp = MeshInstance3D.new()
-			sp.mesh = qmesh
-			sp.material_override = _soldier_mat(s.team, s.wclass)
-			sp.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
-			add_child(sp)
-			soldier_nodes[s] = sp
+		var pos: Vector3
+		var scx: float = 1.0
 		var sq = s.squad
 		if sq != null and sq.in_transport != null:
-			sp.visible = false
 			continue
 		if sq != null and sq.garrison != null:
 			var gb = sq.garrison
 			var gc := Vector2i(gb.cx + int(gb.w / 2), gb.cy + int(gb.h / 2))
-			var onb: bool = s.team == 0 or game.fog.explored_at(0, gc)
-			sp.visible = onb
-			if onb:
-				var lim: Vector2 = Vector2(float(gb.w) * TS * 0.36, float(gb.h) * TS * 0.36)
-				var off: Vector2 = Vector2(s.slot.x * float(gb.w) * 2.4, s.slot.y * float(gb.h) * 2.4).clamp(-lim, lim)
-				sp.position = Vector3((gb.position.x + off.x) / TS, ground_y(gb.position) + 0.78, (gb.position.y + off.y) / TS)
-				sp.scale = Vector3(1, 1, 1)
+			if not (s.team == 0 or game.fog.explored_at(0, gc)):
+				continue
+			var lim: Vector2 = Vector2(float(gb.w) * TS * 0.36, float(gb.h) * TS * 0.36)
+			var off: Vector2 = Vector2(s.slot.x * float(gb.w) * 2.4, s.slot.y * float(gb.h) * 2.4).clamp(-lim, lim)
+			pos = Vector3((gb.position.x + off.x) / TS, ground_y(gb.position) + 0.78, (gb.position.y + off.y) / TS)
+		else:
+			if not (s.team == 0 or game.soldier_visible_to(s, 0)):
+				continue
+			pos = Vector3(s.position.x / TS, ground_y(s.position) + 0.27 + 0.015 * sin(t_ms * 0.012 + float(s.idx)), s.position.y / TS)
+			scx = -1.0 if cos(s.heading) < 0.0 else 1.0
+		var buck: Dictionary = _soldier_bucket(s.team, s.wclass)
+		var used: int = int(buck["used"])
+		if used >= 255:
 			continue
-		var vis: bool = (s.team == 0) or game.soldier_visible_to(s, 0)
-		sp.visible = vis
-		if vis:
-			sp.position = Vector3(s.position.x / TS, ground_y(s.position) + 0.27, s.position.y / TS)
-			if not s.moving:
-				pass
-			# faint marching bob
-			sp.position.y += 0.015 * sin(Time.get_ticks_msec() * 0.012 + float(s.idx))
-			# walking lean: turn slightly when moving east/west
-			var sc: float = -1.0 if cos(s.heading) < 0.0 else 1.0
-			sp.scale = Vector3(sc, 1.0, 1.0)
+		var mm: MultiMesh = buck["mm"]
+		mm.set_instance_transform(used, Transform3D(Basis.IDENTITY.scaled(Vector3(scx, 1.0, 1.0)), pos))
+		buck["used"] = used + 1
+	for key in _soldier_buckets.keys():
+		var b2: Dictionary = _soldier_buckets[key]
+		var n: int = int(b2["used"])
+		var prev: int = int(_soldier_prev.get(key, 0))
+		if n < prev:
+			var mm2: MultiMesh = b2["mm"]
+			var zero2 := Transform3D(Basis.IDENTITY.scaled(Vector3.ZERO), Vector3.ZERO)
+			for i in range(n, prev):
+				mm2.set_instance_transform(i, zero2)
+		_soldier_prev[key] = n
+

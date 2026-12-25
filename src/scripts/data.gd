@@ -91,6 +91,9 @@ const DRONE_DETECT_RANGE := 430.0
 const SNIPER_REVEAL := 5.0
 const VP_WIN := 100.0
 const BRIDGE_HP := 170.0
+const MINE_DMG := 95.0
+const MINE_AP := 75.0
+const MINE_BLAST := 28.0
 const PONTOON_TTL := 120.0
 const WHEEL_MUD := 0.6
 const WHEEL_HILL := 0.75
@@ -99,6 +102,21 @@ const TRACK_HIT_CHANCE := 0.2
 const IMMOB_TIME := 30.0
 const AI_NAMES := ["Easy", "Normal", "Hard"]
 static var AI_LEVEL: int = 1
+const MAPS := ["valley", "river", "city"]
+const MAP_NAMES := ["VALLEY", "RIVER", "CITY"]
+const MODES := ["skirmish", "mission_river", "mission_town", "mission_stand"]
+const MODE_NAMES := ["SKIRMISH", "MISSION: CROSSING", "MISSION: ALDENHOF", "MISSION: LAST STAND"]
+const MODE_MAPS := ["valley", "river", "city", "valley"]
+static var MAP_ID: String = "valley"
+static var MAP_SEED: int = 0
+static var MODE: String = "skirmish"
+static var START_RES: int = 1
+static var CAP_SET: int = 60
+static var RES_SCALE: float = 1.0
+
+
+static func unit_cap() -> int:
+	return int(CAP_SET)
 const MOBILITY := {"tank": "track", "ifv": "track", "truck": "wheel", "howitzer": "wheel", "mlrs": "wheel", "aa": "wheel"}
 
 const UNITS := {
@@ -193,6 +211,16 @@ const UNITS := {
 			{"name": "Rockets", "range": 3000.0, "min_range": 600.0, "dmg": 65.0, "ap": 35.0, "rof": 0.022, "cost": 10.0, "kind": "arty", "travel": 620.0, "blast": 75.0, "salvo": 6, "salvo_delay": 0.14, "salvo_spread": 55.0},
 		],
 	},
+	"mortar": {
+		"name": "Mortar Team", "role": "arty", "hp": 70.0, "armor_f": 0.0, "armor_s": 0.0,
+		"speed": 40.0, "radius": 14.0, "vision": 260.0, "fuel": 0.0, "ammo": 24.0, "burn": 0.0,
+		"cost": {"fuel": 60.0, "ammo": 90.0, "men": 30.0}, "time": 13.0,
+		"squadsize": 0, "build": true, "canbuild": false, "turret_speed": 3.2,
+		"desc": "81mm indirect fire team. Short range, cheap, needs a spotter.",
+		"weapons": [
+			{"name": "81mm", "range": 760.0, "min_range": 130.0, "dmg": 52.0, "ap": 14.0, "rof": 0.12, "cost": 3.0, "kind": "arty", "travel": 420.0, "blast": 46.0},
+		],
+	},
 	"recon": {
 		"name": "Recon Drone", "role": "air", "hp": 25.0, "armor_f": 0.0, "armor_s": 0.0,
 		"speed": 150.0, "radius": 10.0, "vision": 560.0, "fuel": 0.0, "ammo": 0.0, "battery": 55.0,
@@ -226,7 +254,7 @@ const UNITS := {
 const BUILD_TABS := [
 	["Infantry", ["rifle", "sniper", "engineer", "at"]],
 	["Armor", ["tank", "ifv", "aa"]],
-	["Support", ["howitzer", "mlrs", "recon", "fpv"]],
+	["Support", ["mortar", "howitzer", "mlrs", "recon", "fpv"]],
 	["Logistics", ["truck"]],
 ]
 
@@ -287,6 +315,10 @@ const ENG_JOBS := {
 		"desc": "Forward supply point. Trucks or rail keep it stocked."},
 	"bunker": {"name": "Bunker", "key": "K", "time": 16.0, "ammo": 140.0, "fuel": 60.0, "line": false,
 		"desc": "Hardened garrison position for infantry."},
+	"mines": {"name": "Mines", "key": "M", "time": 1.4, "ammo": 16.0, "line": true,
+		"desc": "Lay anti-vehicle mines. Hidden from the enemy until they drive over them."},
+	"demine": {"name": "Demine", "key": "N", "time": 0.5, "ammo": 0.0, "line": true,
+		"desc": "Clear mines from a line of tiles."},
 	"pontoon": {"name": "Pontoon", "key": "P", "time": 3.0, "ammo": 25.0, "line": true,
 		"desc": "Quick floating bridge on water. Collapses after 120 s; heavy tanks crawl across."},
 	"demolish": {"name": "Demolish", "key": "X", "time": 1.6, "ammo": 20.0, "line": true,

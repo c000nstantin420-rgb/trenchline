@@ -50,6 +50,9 @@ func clear_units() -> void:
 	game.nades_fly.clear()
 	game.soldiers.clear()
 	game._sgrid.clear()
+	game.smokes.clear()
+	game.pings.clear()
+	game.killfeed.clear()
 
 
 func clear_depots() -> void:
@@ -956,6 +959,119 @@ func _run() -> void:
 	ird.battery = 0.2
 	ticks(30)
 	ok(not ird.alive, "recon drone lost when battery hits zero")
+
+	# ---------------------------------------------------------- J1. mortar team
+	clear_units()
+	var jm = mk("mortar", 0, near(Vector2(160, -150)))
+	ok(jm.has_arty_weapon(), "mortar team carries an indirect weapon")
+	var jw: Dictionary = jm._arty_weapon()
+	ok(float(jw.get("min_range", 0.0)) >= 100.0 and float(jw.get("range", 0.0)) <= 800.0, "mortar has short indirect range", "%s" % str(jw.get("range")))
+
+	# ---------------------------------------------------------- J2. anti-vehicle mines
+	clear_units()
+	game.pools[0] = {"fuel": 1400.0, "ammo": 1800.0, "men": 500.0}
+	game.pools[1] = {"fuel": 1400.0, "ammo": 1800.0, "men": 500.0}
+	var mc := Vector2i(-1, -1)
+	for yy in range(120, 160):
+		for xx in range(14, 50):
+			if mc.x < 0 and game.work_cell_ok("mines", Vector2i(xx, yy)) and world.elev_at(xx, yy) == 0 and world.ground_at(xx, yy) == Data.G_GRASS:
+				mc = Vector2i(xx, yy)
+	var jeng = mk("engineer", 0, world.tile_center(mc) + Vector2(0, 40))
+	jeng.position = world.nearest_free_point(world.tile_center(mc) + Vector2(0, 40))
+	jeng.order_work("mines", [mc])
+	ticks(30 * 5)
+	ok(world.mines.has(mc.y * Data.MAPW + mc.x) and int(world.mines.get(mc.y * Data.MAPW + mc.x, -1)) == 0, "engineer laid a mine")
+	# own truck passes unharmed
+	var jt_own = mk("truck", 0, world.tile_center(mc) + Vector2(-60, 0))
+	jt_own.position = world.nearest_free_point(world.tile_center(mc) + Vector2(-60, 0))
+	jt_own.order_move(world.nearest_free_point(world.tile_center(mc) + Vector2(60, 0)))
+	ticks(30 * 3)
+	ok(jt_own.alive and world.mines.has(mc.y * Data.MAPW + mc.x), "own vehicle passes over own mine safely")
+	# enemy truck triggers it
+	var jt_en = mk("truck", 1, world.tile_center(mc) + Vector2(-50, 2))
+	jt_en.position = world.nearest_free_point(world.tile_center(mc) + Vector2(-50, 2))
+	jt_en.order_move(world.nearest_free_point(world.tile_center(mc) + Vector2(50, 2)))
+	var ehp0: float = jt_en.hp
+	ticks(30 * 3)
+	ok(not world.mines.has(mc.y * Data.MAPW + mc.x), "enemy truck triggered the mine")
+	ok(not jt_en.alive or jt_en.hp < ehp0 - 5.0, "mine blast damages the trespasser", "%.0f -> %.0f alive=%s" % [ehp0, jt_en.hp, str(jt_en.alive)])
+	# lay second mine and demine it
+	clear_units()
+	jeng = mk("engineer", 0, world.tile_center(mc) + Vector2(0, 40))
+	jeng.position = world.nearest_free_point(world.tile_center(mc) + Vector2(0, 40))
+	jeng.order_work("mines", [mc])
+	ticks(30 * 5)
+	ok(world.mines.has(mc.y * Data.MAPW + mc.x), "second mine laid")
+	ok(game.work_cell_ok("demine", mc), "demine allowed on mined cell")
+	jeng.order_work("demine", [mc])
+	ticks(30 * 4)
+	ok(not world.mines.has(mc.y * Data.MAPW + mc.x), "demine clears the mine")
+
+	# ---------------------------------------------------------- J3. tank AP/HE shell modes
+	clear_units()
+	var jtank = mk("tank", 0, near(Vector2(160, 140)))
+	var wmain: Dictionary = jtank.weapons[0]
+	jtank.ammo_mode = "ap"
+	var w_ap: Dictionary = jtank._eff_weapon(wmain)
+	jtank.ammo_mode = "he"
+	var w_he: Dictionary = jtank._eff_weapon(wmain)
+	ok(is_equal_approx(float(w_ap.get("ap", 0.0)), float(wmain.get("ap", 0.0))), "AP mode keeps armour penetration")
+	ok(float(w_he.get("ap", 0.0)) < 40.0 and float(w_he.get("blast", 0.0)) > float(wmain.get("blast", 0.0)) + 20.0, "HE mode trades penetration for blast", "ap %.0f blast %.0f" % [float(w_he.get("ap", 0)), float(w_he.get("blast", 0))])
+	game.sel = [jtank]
+	game.toggle_ammo_mode()
+	ok(jtank.ammo_mode == "ap", "toggle switches back to AP")
+
+	# ---------------------------------------------------------- J4. smoke screens block LOS
+	clear_units()
+	var mid_s: Vector2 = world.nearest_free_point(near(Vector2(200, 160)))
+	game.throw_smoke(mid_s, 80.0, 14.0, 0)
+	var ca: Vector2i = world.cell_of(mid_s + Vector2(-100, 0))
+	var cb: Vector2i = world.cell_of(mid_s + Vector2(100, 0))
+	ok(not world.los(ca, cb), "smoke cloud blocks line of sight")
+	game.smokes[0]["t"] = 14.0
+	game.sim_step(1.0 / 30.0)
+	ok(game.smokes.is_empty(), "smoke dissipates after its duration")
+	ok(world.los(ca, cb), "line of sight returns after smoke clears")
+	# squad smoke order consumes a grenade
+	var jrs = mk("rifle", 0, near(Vector2(200, 120)))
+	jrs.soldiers[0].grenades = 1
+	game.sel = [jrs]
+	game.order_selected_smoke()
+	ok(game.smokes.size() == 1 and jrs.soldiers[0].grenades == 0, "smoke order uses one grenade")
+	game.smokes.clear()
+
+	# ---------------------------------------------------------- J5. kill feed + victory missions
+	clear_units()
+	var jk = mk("rifle", 0, near(Vector2(200, 140)))
+	game.killfeed.clear()
+	game.on_unit_died(jk)
+	ok(game.killfeed.size() >= 1, "kill feed records unit losses")
+	ok(int(game.stats["lost"][0]) >= 1, "losses counted")
+	# mission victory thresholds
+	var jw_old: float = game.vp_win_value
+	var jm_old: String = game.mission
+	game.mission = "mission_river"
+	game.vp_win_value = 45.0
+	game.vp[0] = 45.0
+	game.winner = -1
+	game._vp_step(0.1)
+	ok(game.winner == 0, "mission river wins at 45 VP", "winner %d" % game.winner)
+	game.mission = "mission_stand"
+	game.winner = -1
+	game.state = "play"
+	game.time_s = 300.5
+	game._vp_step(0.1)
+	ok(game.winner == 0, "last stand wins after 5:00", "winner %d" % game.winner)
+	game.mission = jm_old
+	game.vp_win_value = jw_old
+	game.winner = -1
+	game.vp = [0.0, 0.0]
+	game.state = "play"
+	# unit cap respects settings
+	var jcap_old: int = int(Data.CAP_SET)
+	Data.CAP_SET = 30
+	ok(Data.unit_cap() == 30, "unit cap follows menu setting")
+	Data.CAP_SET = jcap_old
 
 	# ---------------------------------------------------------- 20. victory points
 	clear_units()

@@ -328,6 +328,15 @@ static func unit_tex(kind: String, team: int) -> Texture2D:
 			_rect(img, 40, 9, 4, 14, dark)
 			_rect(img, 43, 8, 4, 6, acc)
 			_rect(img, 43, 18, 4, 6, acc)
+		"mortar":
+			img = Image.create(26, 22, false, Image.FORMAT_RGBA8)
+			img.fill(Color(0, 0, 0, 0))
+			_rect(img, 3, 15, 20, 5, base)
+			_rect(img, 3, 15, 20, 1, hi)
+			_rect(img, 11, 3, 5, 13, dark)
+			_rect(img, 12, 2, 3, 3, Color(0.25, 0.26, 0.28))
+			_rect(img, 5, 17, 3, 3, acc)
+			_rect(img, 18, 17, 3, 3, acc)
 		"ifv":
 			img = Image.create(42, 26, false, Image.FORMAT_RGBA8)
 			img.fill(Color(0, 0, 0, 0))
@@ -676,7 +685,7 @@ static func minimap_tex(world) -> ImageTexture:
 
 # ============================================================ overlay atlas (transparent decals)
 
-const OVL := {"trench": 0, "trench_l": 1, "trench_r": 2, "trench_lr": 3, "trench_v": 4, "rail": 5, "rail_v": 6, "bridge": 7, "bridge_v": 8, "pontoon": 9, "pontoon_v": 10, "rail_x": 11}
+const OVL := {"trench": 0, "trench_l": 1, "trench_r": 2, "trench_lr": 3, "trench_v": 4, "rail": 5, "rail_v": 6, "bridge": 7, "bridge_v": 8, "pontoon": 9, "pontoon_v": 10, "rail_x": 11, "mine": 12}
 static var _ovl_tex: ImageTexture = null
 
 
@@ -755,6 +764,16 @@ static func _paint_overlay(img: Image, ox: int, oy: int, name: String) -> void:
 						c = c.darkened(0.15)
 				if c.a > 0.03:
 					_opx(img, ox, oy, x, y, c)
+	elif name == "mine":
+		for k in 3:
+			var mx: int = 14 + (k % 2) * 6 - 2
+			var my: int = 11 + int(k / 2) * 9
+			var ck := Color(0.22, 0.24, 0.17)
+			for yy in range(-2, 3):
+				for xx in range(-2, 3):
+					if xx * xx + yy * yy <= 5:
+						_opx(img, ox, oy, mx + xx, my + yy, ck if (xx + yy) % 2 == 0 else ck.lightened(0.12))
+			_opx(img, ox, oy, mx - 1, my - 1, Color(0.42, 0.45, 0.33))
 	elif name == "rail_x":
 		for y in TS:
 			for x in TS:

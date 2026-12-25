@@ -19,6 +19,10 @@ var bi: PackedInt32Array = PackedInt32Array()
 var buildings: Array = []
 var bridge_hp: Dictionary = {}
 var bridge_sites: Array = []
+var map_id: String = "valley"
+var map_seed: int = 0
+var mines: Dictionary = {}
+var smokes_ref: Array = []
 var pontoon_t: Dictionary = {}
 var pontoon_team: Dictionary = {}
 var towns: Array = []
@@ -54,7 +58,7 @@ func build() -> void:
 	_built = true
 	_setup_layers()
 	_setup_astar()
-	generate()
+	generate(Data.MAP_ID, Data.MAP_SEED)
 	paint()
 
 
@@ -227,6 +231,13 @@ func los(a: Vector2i, b: Vector2i) -> bool:
 				return false
 			if elev[i] > h_end:
 				return false
+			for sm in smokes_ref:
+				var sp: Vector2 = sm["pos"]
+				var rr: float = float(sm["r"])
+				var dxs: float = (float(x0) + 0.5) * float(Data.TS) - sp.x
+				var dys: float = (float(y0) + 0.5) * float(Data.TS) - sp.y
+				if dxs * dxs + dys * dys < rr * rr:
+					return false
 	return true
 
 
@@ -374,6 +385,26 @@ func set_bridge(cx: int, cy: int, hp: float = -1.0) -> bool:
 	bridge_hp[i] = Data.BRIDGE_HP if hp < 0.0 else hp
 	_sync_cell(cx, cy)
 	_refresh_around(cx, cy)
+	return true
+
+
+func add_mine(cx: int, cy: int, team: int) -> bool:
+	if not in_bounds(cx, cy):
+		return false
+	var i: int = cy * MAPW + cx
+	if mines.has(i) or bi[i] != 0 or ground[i] == Data.G_WATER or strct[i] != Data.S_NONE:
+		return false
+	mines[i] = team
+	dirty_cells.append(Vector2i(cx, cy))
+	return true
+
+
+func remove_mine_at(cx: int, cy: int) -> bool:
+	var i: int = cy * MAPW + cx
+	if not mines.has(i):
+		return false
+	mines.erase(i)
+	dirty_cells.append(Vector2i(cx, cy))
 	return true
 
 
@@ -593,8 +624,11 @@ func capture_building(b: BuildingScript, team: int) -> void:
 
 # ------------------------------------------------------------ generation
 
-func generate() -> void:
-	_rng.seed = Data.SEED
+func generate(map_id_: String = "valley", map_seed_: int = 0) -> void:
+	map_id = map_id_
+	map_seed = map_seed_
+	_rng.seed = Data.SEED if map_seed_ == 0 else int(map_seed_)
+	mines.clear()
 	ground.fill(Data.G_GRASS)
 	elev.fill(0)
 	strct.fill(Data.S_NONE)
@@ -612,14 +646,15 @@ func generate() -> void:
 		_blob(_rng.randi_range(6, MAPW - 6), _rng.randi_range(6, MAPH - 6), _rng.randi_range(2, 5), Data.G_MUD)
 
 	# river down the middle
+	var river_half: int = 4 if map_id == "river" else 2
 	for y in MAPH:
 		var rivx: int = int(92.0 + 9.0 * sin(float(y) * 0.07) + 3.0 * sin(float(y) * 0.21))
-		for dx in range(-2, 3):
+		for dx in range(-river_half, river_half + 1):
 			if in_bounds(rivx + dx, y):
 				ground[idx(rivx + dx, y)] = Data.G_WATER
 
 	# forests, away from bases, towns and the river
-	for i in 40:
+	for i in (22 if map_id == "city" else 40):
 		var fx: int = _rng.randi_range(6, MAPW - 6)
 		var fy: int = _rng.randi_range(6, MAPH - 6)
 		if _dist(fx, fy, 12, 142) < 16 or _dist(fx, fy, 180, 28) < 16 or _dist(fx, fy, 118, 100) < 20 or _dist(fx, fy, 54, 148) < 17:
@@ -629,7 +664,7 @@ func generate() -> void:
 		_blob(fx, fy, _rng.randi_range(3, 8), Data.G_FOREST)
 
 	# two towns
-	_blob(118, 100, 15, Data.G_TOWN)
+	_blob(118, 100, 22 if map_id == "city" else 15, Data.G_TOWN)
 	_blob(54, 148, 12, Data.G_TOWN)
 
 	# roads (with bridges over water)
@@ -707,8 +742,17 @@ func generate() -> void:
 	_place("bunker", 88, 144, -1)
 
 	# towns: houses claim the town
-	_town(0, "ALDENHOF", 118, 100, 15, 16)
+	_town(0, "ALDENHOF", 118, 100, 22 if map_id == "city" else 15, 34 if map_id == "city" else 16)
 	_town(1, "STEINBACH", 54, 148, 12, 10)
+
+	# river map: the southern crossing is washed out, only the two northern bridges remain
+	if map_id == "river":
+		for y in MAPH:
+			for x in MAPW:
+				if strct[idx(x, y)] == Data.S_BRIDGE and absi(y - 148) <= 3:
+					strct[idx(x, y)] = Data.S_NONE
+		_sync_all()
+		paint()
 
 	# guarantee HQ-to-HQ connectivity
 	if astar.get_id_path(Vector2i(12, 142), Vector2i(180, 28)).is_empty():

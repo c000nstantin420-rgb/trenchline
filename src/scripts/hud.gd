@@ -625,26 +625,29 @@ func _buildMenu() -> void:
 	ps.content_margin_top = 16.0
 	ps.content_margin_bottom = 14.0
 	panel.add_theme_stylebox_override("panel", ps)
-	panel.set_anchors_preset(Control.PRESET_CENTER)
+	panel.anchor_left = 0.5
+	panel.anchor_right = 0.5
+	panel.anchor_top = 0.0
+	panel.anchor_bottom = 1.0
 	panel.offset_left = -455.0
 	panel.offset_right = 455.0
-	panel.offset_top = -256.0
-	panel.offset_bottom = 256.0
+	panel.offset_top = 8.0
+	panel.offset_bottom = -8.0
 	menu_overlay.add_child(panel)
 	var v := VBoxContainer.new()
-	v.add_theme_constant_override("separation", 7)
+	v.add_theme_constant_override("separation", 4)
 	panel.add_child(v)
 	var head := HBoxContainer.new()
 	v.add_child(head)
-	var t := _lbl("TRENCHLINE", 36, Color(0.5, 0.86, 1.0))
+	var t := _lbl("TRENCHLINE", 30, Color(0.5, 0.86, 1.0))
 	head.add_child(t)
 	var sp := Control.new()
 	sp.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	head.add_child(sp)
-	var ver := _lbl("v0.9.0 · Godot 4.7 · Web · 3D", 12, Color(0.45, 0.52, 0.58))
+	var ver := _lbl("v0.9.1 · Godot 4.7 · Web · 3D", 12, Color(0.45, 0.52, 0.58))
 	ver.size_flags_vertical = Control.SIZE_SHRINK_END
 	head.add_child(ver)
-	var sub := _lbl("Modern Warfare RTS — Supply Lines · Trenches · Steel", 13, Color(0.78, 0.85, 0.9))
+	var sub := _lbl("Modern Warfare RTS — Supply Lines · Trenches · Steel", 12, Color(0.78, 0.85, 0.9))
 	v.add_child(sub)
 	var line := ColorRect.new()
 	line.color = Color(0.3, 0.55, 0.7, 0.35)
@@ -658,14 +661,14 @@ func _buildMenu() -> void:
 	left.add_theme_constant_override("separation", 4)
 	cols.add_child(left)
 	left.add_child(_lbl("OBJECTIVE", 14, Color(1.0, 0.82, 0.45)))
-	var lt := _lbl("You command NATO against the OPFOR on a 256×256 map. Win by reaching 100 VP\n(hold the 6 named ZONES: bridges and towns; key zones pay more) or by\ndestroying / capturing the enemy HQ.\n\n• Vehicles burn fuel and finite ammo, squads carry limited rounds, drones run\n  on battery — rearm while stationary at depots/trucks. Light fog hides enemy\n  movement unless your units, snipers or drones see it.\n• Snipers/AT teams stay concealed until they fire; hills boost vision and\n  reach; forests hide from drones; towns are house-to-house; garrisons hold.\n• Engineers: trenches, bridges, mines, depots, bunkers, rail, demolitions.\n• Artillery: right-click MOVES it; Attack mode (A) + tap ground = fire mission.\n  It needs a spotter; FPV drones strike vehicles one-way; AA shoots drones.\n• Camera: Q/E keys or the < > buttons above the minimap rotate, Z/C pitch, wheel/pinch zoom, two-finger twist rotates.", 11, Color(0.74, 0.81, 0.87))
+	var lt := _lbl("256×256 map · Win at 100 VP by holding ZONES\n(bridges & towns; key zones pay more) or by\ntaking the enemy HQ.\n\n• Fuel/ammo/battery are finite — resupply at\n  depots/trucks. Fog hides enemies until your\n  units or drones spot them.\n• Engineers: trenches, bridges, mines, depots,\n  bunkers, rail, demolitions.\n• Artillery: right-click MOVES it; Attack (A) +\n  tap ground = fire mission (needs a spotter).", 10, Color(0.74, 0.81, 0.87))
 	left.add_child(lt)
 	var right := VBoxContainer.new()
 	right.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	right.add_theme_constant_override("separation", 4)
 	cols.add_child(right)
 	right.add_child(_lbl("CONTROLS", 14, Color(1.0, 0.82, 0.45)))
-	var rt := _lbl("DESKTOP\nWASD/edge — pan · wheel — zoom\nLeft-drag — box select · right-click — order\nA attack-move · H hold · S stop · B build\nT trench · R rail · G bridge · X demolish\nD depot · K bunker · M mines · N demine\nCtrl+1–9 group · 1–9 recall · Space pause\nRight-click always moves · A + click = attack/fire miss.\nU smoke · V AP/HE · Z/C pitch · Q/E yaw\n\nTOUCH\ndrag select · tap unit · pinch zoom · tap minimap\n\nTIPS\nTruck + right-click own depot = supply route\nArtillery: Attack (A) + click ground = fire mission\nInfantry + right-click house = garrison", 11, Color(0.74, 0.81, 0.87))
+	var rt := _lbl("DESKTOP\nWASD/edge pan · wheel zoom · left-drag select\nright-click = MOVE · A = attack / fire mode\nH hold · S stop · B build · Space pause\n1-9 recall · Z/C pitch · Q/E rotate\n\nTOUCH\ndrag select · tap unit · pinch zoom\ntwo-finger twist rotates camera\ntap minimap = jump · < > + - buttons\n\nTIPS\nTruck + own depot = supply route\nInfantry + house = garrison\nArtillery: Attack (A) + tap = fire mission", 10, Color(0.74, 0.81, 0.87))
 	right.add_child(rt)
 	var gap := Control.new()
 	gap.custom_minimum_size = Vector2(0, 4)

@@ -538,7 +538,7 @@ func _buildTopBar() -> void:
 	box.offset_right = -12.0
 	box.offset_top = 4.0
 	box.offset_bottom = -4.0
-	box.add_theme_constant_override("separation", 8)
+	box.add_theme_constant_override("separation", 5)
 	top_bar.add_child(box)
 	var accent_line := ColorRect.new()
 	accent_line.color = Color(0.28, 0.58, 0.78, 0.55)
@@ -547,7 +547,7 @@ func _buildTopBar() -> void:
 	accent_line.offset_bottom = 41.0
 	accent_line.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_root.add_child(accent_line)
-	var title := _lbl("TRENCHLINE", 18, Color(0.52, 0.88, 1.0))
+	var title := _lbl("TRENCHLINE", 15, Color(0.52, 0.88, 1.0))
 	box.add_child(title)
 	var sp := Control.new()
 	sp.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -588,14 +588,14 @@ func _buildTopBar() -> void:
 	btn_pause = Button.new()
 	btn_pause.text = "PAUSE"
 	_style_btn(btn_pause)
-	btn_pause.custom_minimum_size = Vector2(78, 30)
+	btn_pause.custom_minimum_size = Vector2(58, 30)
 	btn_pause.focus_mode = Control.FOCUS_NONE
 	btn_pause.pressed.connect(_on_pause)
 	box.add_child(btn_pause)
 	btn_tech = Button.new()
 	btn_tech.text = "TECH"
 	_style_btn(btn_tech)
-	btn_tech.custom_minimum_size = Vector2(56, 30)
+	btn_tech.custom_minimum_size = Vector2(50, 30)
 	btn_tech.focus_mode = Control.FOCUS_NONE
 	btn_tech.tooltip_text = "Research & upgrades (Y)"
 	btn_tech.pressed.connect(_on_tech_btn)
@@ -782,7 +782,7 @@ func _buildMenu() -> void:
 	var sp := Control.new()
 	sp.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	head.add_child(sp)
-	var ver := _lbl("v2.0.0-alpha3 · Giant Front", 12, Color(0.45, 0.52, 0.58))
+	var ver := _lbl("v2.0.0-alpha4 · Giant Front", 12, Color(0.45, 0.52, 0.58))
 	ver.size_flags_vertical = Control.SIZE_SHRINK_END
 	head.add_child(ver)
 	var sub := _lbl("Modern Warfare RTS — Supply Lines · Trenches · Steel", 12, Color(0.78, 0.85, 0.9))

@@ -31,6 +31,9 @@ var garrison: Array = []
 var sprite: Sprite2D = null
 var alive: bool = true
 var state: String = "intact"   # intact | damaged (<60% hp) | ruined
+var floors_max: int = 1
+var floors: int = 1
+var rooms: int = 1
 
 
 func setup(w) -> void:
@@ -41,6 +44,14 @@ func setup(w) -> void:
 	max_hp = float(def["hp"])
 	hp = max_hp
 	state = "intact"
+	if kind == "house":
+		floors_max = 2
+		floors = 2
+		rooms = 2
+	else:
+		floors_max = 1
+		floors = 1
+		rooms = 1
 	cap_fuel = float(def.get("fuel_cap", 0.0))
 	cap_ammo = float(def.get("ammo_cap", 0.0))
 	source = bool(def.get("source", false))
@@ -92,9 +103,38 @@ func take_stock(need_f: float, need_a: float) -> Vector2:
 	return Vector2(gf, ga)
 
 
+func floor_of(u) -> int:
+	if floors <= 0:
+		return 0
+	var idx: int = garrison.find(u)
+	if idx < 0:
+		return 0
+	return (idx % maxi(1, floors)) + 1
+
+
 func take_damage(dmg: float, game) -> void:
 	if not alive:
 		return
+	if kind == "house" and floors > 0:
+		if dmg >= 55.0 and floors > 1:
+			floors -= 1
+			hp = minf(hp, max_hp * 0.55)
+			if hp < max_hp * 0.6:
+				state = "damaged"
+			if game != null and game.combat2 != null:
+				game.combat2.on_house_floor_collapsed(self)
+			queue_redraw()
+			if dmg > 1.0 and garrison.size() > 0:
+				for u in garrison.duplicate():
+					if is_instance_valid(u):
+						u.take_damage(dmg * 0.3, 20.0, center(), "inside", game)
+			return
+		if dmg >= 55.0 and floors == 1:
+			floors = 0
+			if game != null and game.combat2 != null:
+				game.combat2.on_house_floor_collapsed(self)
+		elif dmg < 55.0:
+			dmg *= 0.7
 	hp -= dmg
 	if alive and hp < max_hp * 0.6:
 		state = "damaged"

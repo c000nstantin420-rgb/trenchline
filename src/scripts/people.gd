@@ -23,16 +23,36 @@ func reset() -> void:
 	_rng.seed = 77123
 
 
+var _bld_cache: Array = [[], []]
+var _bkind_cache: Dictionary = {}
+var _cache_ok: bool = false
+
+
+func _rebuild_bld_cache() -> void:
+	_bld_cache = [[], []]
+	_bkind_cache = {}
+	for b in game.world.buildings:
+		if not b.alive or int(b.team) < 0 or int(b.team) > 1:
+			continue
+		_bld_cache[int(b.team)].append(b.position)
+		if not _bkind_cache.has(b.kind):
+			_bkind_cache[b.kind] = [[], []]
+		_bkind_cache[b.kind][int(b.team)].append(b.position)
+	_cache_ok = true
+
+
 func tick(dt: float) -> void:
 	_acc += dt
 	if _acc < 0.25:
 		return
 	var step: float = _acc
 	_acc = 0.0
+	_rebuild_bld_cache()
 	_medic_pass(step)
 	for s in game.soldiers.duplicate():
 		if s.alive:
 			tick_soldier(s, step)
+	_cache_ok = false
 
 
 func tick_soldier(s, dt: float) -> void:
@@ -109,6 +129,12 @@ func tick_soldier(s, dt: float) -> void:
 
 
 func _near_own_building(s, radius: float) -> bool:
+	if _cache_ok:
+		var r2: float = radius * radius
+		for p in _bld_cache[int(s.team)]:
+			if p.distance_squared_to(s.position) <= r2:
+				return true
+		return false
 	for b in game.world.buildings:
 		if b.alive and b.team == int(s.team) and b.position.distance_to(s.position) <= radius:
 			return true
@@ -116,6 +142,12 @@ func _near_own_building(s, radius: float) -> bool:
 
 
 func _near_own_building_kind(s, kind: String, radius: float) -> bool:
+	if _cache_ok and _bkind_cache.has(kind):
+		var r2: float = radius * radius
+		for p in _bkind_cache[kind][int(s.team)]:
+			if p.distance_squared_to(s.position) <= r2:
+				return true
+		return false
 	for b in game.world.buildings:
 		if b.alive and b.team == int(s.team) and b.kind == kind and b.position.distance_to(s.position) <= radius:
 			return true

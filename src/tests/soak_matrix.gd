@@ -18,6 +18,7 @@ func _run() -> void:
 		["river", "mission_river", 1, "River"],
 		["city", "mission_town", 1, "City"],
 		["valley", "mission_stand", 2, "LastStand"],
+		["giant", "skirmish", 1, "Giant"],
 	]
 	for cfg in cfgs:
 		Data.MAP_ID = cfg[0]

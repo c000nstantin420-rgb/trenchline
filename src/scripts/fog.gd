@@ -19,6 +19,8 @@ var acc: float = 0.0
 var ver: int = 0
 var _mw: int = 0
 var _mh: int = 0
+var _last_sig: int = 0
+var _has_tex: bool = false
 
 
 func _init() -> void:
@@ -30,10 +32,14 @@ func _alloc_dims() -> void:
 	_mw = int(Data.MAPW)
 	_mh = int(Data.MAPH)
 	var n: int = _mw * _mh
+	_has_tex = false
 	for a in [vis0, vis1, exp0, exp1]:
 		a.resize(n)
 	vis0.fill(0)
 	vis1.fill(0)
+	# ensure first allocation is flagged
+	if _mw != int(Data.MAPW) or _mh != int(Data.MAPH):
+		_has_tex = false
 	exp0.fill(0)
 	exp1.fill(0)
 	small = Image.create(_mw, _mh, false, Image.FORMAT_RGBA8)
@@ -85,10 +91,23 @@ func set_team(t: int) -> void:
 	material.set_shader_parameter("team", float(t))
 
 
+var _last_motion: float = -1e30
+
 func tick(game, dt: float) -> void:
 	acc += dt
 	if acc >= 0.25:
 		acc = 0.0
+		# Cheap motion signature: skip the expensive full recompute if nothing moved/changed.
+		var sig: float = 0.0
+		for u in game.units:
+			if u.alive:
+				sig += floor(u.position.x * 0.25) * 0.37 + floor(u.position.y * 0.25) * 0.73
+		for b in game.world.buildings:
+			if b.alive and b.team >= 0:
+				sig += float(b.team + 1) * 11.0 + float(b.hp) * 0.013
+		if sig == _last_motion:
+			return
+		_last_motion = sig
 		compute(game)
 
 
@@ -116,6 +135,7 @@ func compute(game) -> void:
 				for x in range(b.cx, b.cx + b.w):
 					if x >= 0 and y >= 0 and x < Data.MAPW and y < Data.MAPH:
 						ex[y * Data.MAPW + x] = 1
+	_has_tex = true
 	refresh_tex()
 
 

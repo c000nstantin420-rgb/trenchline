@@ -1,4 +1,5 @@
 extends Node2D
+const Armor = preload("res://scripts/content/armor.gd")
 ## Unit.gd — one controllable combat/logistics element with its own state machine.
 
 const Data = preload("res://scripts/data.gd")
@@ -54,6 +55,12 @@ var immobilized_t: float = 0.0
 var order_q: Array = []
 var rearm_t: float = 0.0
 var ammo_mode: String = "ap"
+var era: int = 0
+var era_max: int = 0
+var turret_stun_t: float = 0.0
+var last_hit_zone: String = ""
+var last_crit: String = ""
+var _lod_dt: float = 0.0
 var _ammo_warned: bool = false
 var _fuel_warned: bool = false
 var _bat_warned: bool = false
@@ -96,6 +103,12 @@ func setup(g, k: String, t: int, pos: Vector2) -> void:
 	turret_speed = float(def.get("turret_speed", 2.0))
 	position = pos
 	heading = 0.0
+	era_max = int(def.get("era", 0))
+	era = era_max
+	turret_stun_t = 0.0
+	last_hit_zone = ""
+	last_crit = ""
+	_lod_dt = 0.0
 	for i in weapons.size():
 		cds.append(0.0)
 	_build_visuals()
@@ -532,6 +545,8 @@ func update(dt: float) -> void:
 		return
 	if reveal_t > 0.0:
 		reveal_t = maxf(0.0, reveal_t - dt)
+	if turret_stun_t > 0.0:
+		turret_stun_t = maxf(0.0, turret_stun_t - dt)
 	if rearm_t > 0.0:
 		rearm_t = maxf(0.0, rearm_t - dt)
 	if max_battery > 0.0:
@@ -1229,6 +1244,8 @@ func _update_combat(dt: float) -> void:
 		suppress = maxf(0.0, suppress - dt * 2.0)
 	if weapons.is_empty():
 		return
+	if turret_stun_t > 0.0:
+		return
 	acq_t -= dt
 	var ot: String = str(order.get("type", "idle"))
 	var auto_ok: bool = ot == "idle" or ot == "hold" or ot == "attack_move" or ot == "move"
@@ -1363,12 +1380,24 @@ func _acquire():
 
 
 func _eff_weapon(w: Dictionary) -> Dictionary:
-	if kind == "tank" and ammo_mode == "he" and str(w.get("kind", "")) == "shell" and float(w.get("ap", 0.0)) >= 80.0:
-		var w2: Dictionary = w.duplicate()
-		w2["dmg"] = float(w.get("dmg", 100.0)) * 1.15
-		w2["ap"] = 22.0
-		w2["blast"] = float(w.get("blast", 0.0)) + 42.0
-		return w2
+	if kind == "tank" and str(w.get("kind", "")) == "shell" and float(w.get("ap", 0.0)) >= 80.0:
+		if ammo_mode == "he":
+			var w2: Dictionary = w.duplicate()
+			w2["dmg"] = float(w.get("dmg", 100.0)) * 1.15
+			w2["ap"] = 22.0
+			w2["blast"] = float(w.get("blast", 0.0)) + 42.0
+			w2["ammo_type"] = "he"
+			return w2
+		if ammo_mode == "heat":
+			var w3: Dictionary = w.duplicate()
+			w3["dmg"] = float(w.get("dmg", 100.0)) * 0.95
+			w3["ap"] = 110.0
+			w3["blast"] = float(w.get("blast", 0.0)) * 0.6
+			w3["ammo_type"] = "heat"
+			return w3
+		var w4: Dictionary = w.duplicate()
+		w4["ammo_type"] = "ap"
+		return w4
 	return w
 
 
@@ -1399,7 +1428,7 @@ func _fire_arty(w: Dictionary, pos: Vector2) -> void:
 
 # ============================================================ damage
 
-func take_damage(dmg: float, ap: float, from_pos: Vector2, dtype: String, g) -> float:
+func take_damage(dmg: float, ap: float, from_pos: Vector2, dtype: String, g, ammo: String = "ap") -> float:
 	if not alive:
 		return 0.0
 	# Hard tier: veteran OPFOR (deal +22 %, take -18 %)
@@ -1418,18 +1447,35 @@ func take_damage(dmg: float, ap: float, from_pos: Vector2, dtype: String, g) -> 
 	var applied: float = dmg
 	var is_inf: bool = role == "inf"
 	if role == "veh" and dtype != "fire":
-		var armor: float = _armor_vs(from_pos)
-		if ap < armor * 0.3:
-			if g != null and team == 0:
-				pass
+		var zone: String = Armor.hit_zone(self, from_pos)
+		last_hit_zone = zone
+		var armor: float = Armor.armor_value(self, zone)
+		var res: Dictionary = Armor.armor_pen(dmg, ap, armor, zone, ammo, era)
+		if not bool(res["pen"]):
 			return 0.0
-		if armor > 0.0:
-			applied *= clampf(ap / armor, 0.25, 1.5)
-		if (kind == "tank" or kind == "ifv") and ap >= 80.0 and immobilized_t <= 0.0 and dtype != "blast" and g != null and g._rng.randf() < Data.TRACK_HIT_CHANCE:
-			immobilized_t = Data.IMMOB_TIME
-			if team == 0 and g != null:
-				g.notify("Track hit — " + str(def.get("name", "vehicle")) + " immobilized", Color(1.0, 0.6, 0.35))
-				g.audio.play("alarm", position, -8.0)
+		applied = float(res["dmg"])
+		if bool(res["era_used"]) and era > 0:
+			era -= 1
+			if g != null:
+				g.bus.emit("era_triggered", {"unit": self, "team": team})
+		if dtype != "blast" and g != null:
+			if (kind == "tank" or kind == "ifv") and ap >= 80.0 and immobilized_t <= 0.0 and g._rng.randf() < Data.TRACK_HIT_CHANCE:
+				immobilized_t = Data.IMMOB_TIME
+				last_crit = "track"
+				if team == 0 and g != null:
+					g.notify("Track hit — " + str(def.get("name", "vehicle")) + " immobilized", Color(1.0, 0.6, 0.35))
+					g.audio.play("alarm", position, -8.0)
+			elif has_turret and zone in ["side", "rear"] and turret_stun_t <= 0.0 and g._rng.randf() < 0.08:
+				turret_stun_t = 6.0
+				last_crit = "turret"
+				if team == 0:
+					g.notify("Turret jammed — " + str(def.get("name", "vehicle")), Color(1.0, 0.7, 0.4))
+			elif zone == "rear" and kind in ["tank", "ifv", "mlrs", "howitzer"] and hp <= max_hp * 0.45 and g._rng.randf() < 0.12:
+				applied *= 1.4
+				last_crit = "ammo_rack"
+				if g.fx != null:
+					g.fx.explosion(position, 20.0, false)
+				g.bus.emit("ammo_rack_hit", {"unit": self, "team": team})
 	if is_inf:
 		var cm: float = game.world.cover_at(cell(), true)
 		if dtype == "blast":

@@ -27,7 +27,12 @@ func _draw() -> void:
 	draw_rect(Rect2(px, py, pw, ph), Color(0.045, 0.06, 0.08, 0.99))
 	draw_rect(Rect2(px, py, pw, ph), Color(0.55, 0.75, 0.95, 0.9), false, 1.6)
 	draw_string(f, Vector2(px + 22, py + 34), "INTELLIGENCE AGENCY", HORIZONTAL_ALIGNMENT_LEFT, 420, 20, Color(0.6, 0.86, 1.0))
-	draw_string(f, Vector2(px + pw - 170, py + 34), "I / ESC close", HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color(0.6, 0.68, 0.75))
+	draw_string(f, Vector2(px + pw - 206, py + 34), "I / ESC", HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color(0.6, 0.68, 0.75))
+	var rcl := Rect2(px + pw - 114, py + 12, 94, 32)
+	draw_rect(rcl, Color(0.14, 0.22, 0.30, 0.98))
+	draw_rect(rcl, Color(0.5, 0.8, 1.0, 0.9), false, 1.2)
+	draw_string(f, Vector2(rcl.position.x + 20, rcl.position.y + 21), "CLOSE", HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color(0.9, 0.96, 1.0))
+	_clicks.append({"r": rcl, "act": "close"})
 	var unlocked: bool = bool(st.get("tech_unlocked", false))
 	draw_string(f, Vector2(px + 22, py + 58), "Cash $%d   Security %d%%   Black budget ~%d%% of income   Tech: %s" % [int(st.get("cash", 0)), int(float(st.get("security", 0.0)) * 100.0), int(float(st.get("budget", 0.0)) * 100.0), ("Field Agents unlocked" if unlocked else "LOCKED — research Field Agents (Y)")], HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(0.82, 0.9, 0.96))
 	# ---- agents column
@@ -101,6 +106,10 @@ func _gui_input(event: InputEvent) -> void:
 		if not (c["r"] as Rect2).has_point(pos):
 			continue
 		var act: String = str(c["act"])
+		if act == "close":
+			hud.toggle_agency()
+			accept_event()
+			return
 		var ag = _idle_agent(g)
 		match act:
 			"recruit":

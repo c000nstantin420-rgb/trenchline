@@ -13,6 +13,8 @@ const AgentsScript = preload("res://scripts/agents.gd")
 const InfraScript = preload("res://scripts/infra.gd")
 const PrisonersScript = preload("res://scripts/prisoners.gd")
 const AirScript = preload("res://scripts/air.gd")
+const Combat2Script = preload("res://scripts/combat2.gd")
+const SquadAIScript = preload("res://scripts/squad_ai.gd")
 ## Game.gd — root controller: simulation, combat, logistics, camera, input.
 
 const Data = preload("res://scripts/data.gd")
@@ -135,6 +137,10 @@ var agents = null
 var infra = null
 var prisoners = null
 var air = null
+var combat2 = null
+var squad_ai = null
+var _unit_near: Dictionary = {}
+var _lod_t: float = 0.0
 var mods: Dictionary = {}
 var _qa_mode: bool = false
 var _qa_t: float = 0.0
@@ -167,8 +173,46 @@ func _qa_tick(delta: float) -> void:
 			_qa_air_demo()
 		elif cmd == "airtrans":
 			_qa_air_trans_demo()
+		elif cmd == "w7":
+			_qa_w7_demo()
 		else:
 			_qa_fire_demo()
+
+
+func _room_clear_hotkey() -> void:
+	if combat2 == null or state != "play":
+		return
+	var sq = null
+	for u in sel:
+		if is_instance_valid(u) and u.alive and int(u.team) == 0 and u.role == "inf":
+			sq = u
+			break
+	if sq == null:
+		notify("F6: select an infantry squad to clear a building", Color(1.0, 0.75, 0.45))
+		return
+	var best = null
+	var bd: float = 160.0
+	for b in world.buildings:
+		if b.alive and b.kind == "house":
+			var d: float = b.position.distance_to(mouse_world)
+			if d < bd:
+				bd = d
+				best = b
+	if best == null:
+		bd = 220.0
+		for b in world.buildings:
+			if b.alive and b.kind == "house":
+				var d2: float = b.position.distance_to(sq.position)
+				if d2 < bd:
+					bd = d2
+					best = b
+	if best == null:
+		notify("No building near the cursor or squad", Color(1.0, 0.75, 0.45))
+		return
+	if combat2.order_room_clear(sq, best):
+		notify("Room clear ordered — building at cursor", Color(1.0, 0.85, 0.5))
+	else:
+		notify("Cannot clear that building", Color(1.0, 0.65, 0.45))
 
 
 func _squad_wounded(sq) -> bool:
@@ -251,6 +295,37 @@ func _air_hotkey(n: int) -> void:
 				air.player_launch(0, heli2, "EVAC", {"target": sq})
 			else:
 				notify("F5: need an idle Transport Helicopter and a wounded friendly squad", Color(1.0, 0.75, 0.45))
+
+
+func _qa_w7_demo() -> void:
+	if hud == null:
+		return
+	if hud.tech_open:
+		hud.toggle_tech()
+	if hud.tac_open:
+		hud.toggle_tac()
+	if hud.agency_open:
+		hud.toggle_agency()
+	if civilians != null:
+		while not civilians.pending[0].is_empty():
+			civilians.choose_card(int(civilians.pending[0][0]["id"]), "wait")
+	var hq = hq_of(0)
+	if hq == null:
+		return
+	var base: Vector2 = world.nearest_free_point(hq.position + Vector2(520.0, 80.0))
+	var et = spawn_unit("tank", 1, base)
+	et.position = base
+	et.heading = 0.0
+	var ap: Vector2 = world.nearest_free_point(base + Vector2(-240.0, 0.0))
+	var ats = spawn_unit("at", 0, ap)
+	ats.position = ap
+	ats.heading = 0.0
+	fog.compute(self)
+	et.order_attack(ats)
+	ats.order_attack(et)
+	cam_target = base + Vector2(-80.0, 0.0)
+	cam_zoom = 1.35
+	notify("QA: AT squad hits tank from the rear (x1.8)", Color(0.65, 0.9, 1.0))
 
 
 func _qa_air_prep() -> Dictionary:
@@ -569,7 +644,7 @@ func _web_status(delta: float) -> void:
 		return
 	_web_t = 0.5
 	var d: Dictionary = {
-		"v": "2.0.0-alpha13", "map": str(Data.MAP_ID), "mw": int(Data.MAPW), "mh": int(Data.MAPH), "state": state, "cash": int(pools[0].get("cash", 0.0)), "research": int(pools[0].get("research", 0.0)), "tech_open": bool(hud != null and hud.tech_open), "tac_open": bool(hud != null and hud.tac_open), "fires": int(terrain.stats()["fires"]) if terrain != null else 0, "scars": int(terrain.stats()["scars"]) if terrain != null else 0, "contacts": int(intel.contacts(0).size()) if intel != null else 0, "alerts": int(intel.alerts_for(0).size()) if intel != null else 0, "links": int(links.links.size()) if links != null else 0, "auto_fires": int(links.auto_fires) if links != null else 0, "jam_events": int(comms.jam_events) if comms != null else 0, "auto_routes": int(logistics.auto_routes) if logistics != null else 0, "cards": int(civilians.pending[0].size()) if civilians != null else 0, "sieges": int(civilians.stats()["sieges"]) if civilians != null else 0, "pows": int(prisoners.pows_held[0]) if prisoners != null else 0, "agents": int(agents.agents_of(0).size()) if agents != null else 0, "blackout": snappedf(float(infra.blackout[0]), 0.01) if infra != null else 0.0, "agency_open": bool(hud != null and hud.agency_open), "air_ops": int(air.ops.size()) if air != null else 0, "air_strikes": int(air.strikes_warned) if air != null else 0, "air_landed": int(air.landed_refueled) if air != null else 0, "air_transports": int(air.transports_done) if air != null else 0, "air_shotdown": int(air.shot_down) if air != null else 0, "t": snappedf(time_s, 0.1), "units": units.size(),
+		"v": "2.0.0-alpha14", "map": str(Data.MAP_ID), "mw": int(Data.MAPW), "mh": int(Data.MAPH), "state": state, "cash": int(pools[0].get("cash", 0.0)), "research": int(pools[0].get("research", 0.0)), "tech_open": bool(hud != null and hud.tech_open), "tac_open": bool(hud != null and hud.tac_open), "fires": int(terrain.stats()["fires"]) if terrain != null else 0, "scars": int(terrain.stats()["scars"]) if terrain != null else 0, "contacts": int(intel.contacts(0).size()) if intel != null else 0, "alerts": int(intel.alerts_for(0).size()) if intel != null else 0, "links": int(links.links.size()) if links != null else 0, "auto_fires": int(links.auto_fires) if links != null else 0, "jam_events": int(comms.jam_events) if comms != null else 0, "auto_routes": int(logistics.auto_routes) if logistics != null else 0, "cards": int(civilians.pending[0].size()) if civilians != null else 0, "sieges": int(civilians.stats()["sieges"]) if civilians != null else 0, "pows": int(prisoners.pows_held[0]) if prisoners != null else 0, "agents": int(agents.agents_of(0).size()) if agents != null else 0, "blackout": snappedf(float(infra.blackout[0]), 0.01) if infra != null else 0.0, "agency_open": bool(hud != null and hud.agency_open), "air_ops": int(air.ops.size()) if air != null else 0, "air_strikes": int(air.strikes_warned) if air != null else 0, "air_landed": int(air.landed_refueled) if air != null else 0, "air_transports": int(air.transports_done) if air != null else 0, "air_shotdown": int(air.shot_down) if air != null else 0, "room_clears": int(combat2.room_clears_done) if combat2 != null else 0, "floors_collapsed": int(combat2.floors_collapsed) if combat2 != null else 0, "t": snappedf(time_s, 0.1), "units": units.size(),
 		"fps": int(Engine.get_frames_per_second()), "winner": winner,
 		"vp0": snappedf(float(vp[0]), 0.1), "vp1": snappedf(float(vp[1]), 0.1),
 		"kills0": int(stats.get("kills", [0, 0])[0]), "yaw": cam_yaw, "zoom": cam_zoom, "mode": mode, "sel": sel.size(), "end_reason": end_reason, "vp": [float(vp[0]), float(vp[1])], "zones": _zones_summary(), "tut": tutorial_index(), "prog0": [float(world.zones[0]["prog"]), int(world.zones[0]["prog_team"])] if world.zones.size() > 0 else [], "pools": [int(pools[0]["fuel"]), int(pools[0]["ammo"])],
@@ -679,6 +754,10 @@ func _register_mods() -> void:
 	register_mod("prisoners", prisoners)
 	air = AirScript.new()
 	register_mod("air", air)
+	combat2 = Combat2Script.new()
+	register_mod("combat2", combat2)
+	squad_ai = SquadAIScript.new()
+	register_mod("squad_ai", squad_ai)
 
 
 func register_mod(mname: String, m) -> void:
@@ -765,6 +844,12 @@ func start_game() -> void:
 		prisoners.reset()
 	if air != null:
 		air.reset()
+	if combat2 != null:
+		combat2.reset()
+	if squad_ai != null:
+		squad_ai.reset()
+	_unit_near.clear()
+	_lod_t = 0.0
 	for t0 in 2:
 		for k0 in pools[t0].keys():
 			pools[t0][k0] = float(pools[t0][k0]) * smul
@@ -1028,8 +1113,24 @@ func sim_step(dt: float) -> void:
 	if _sgrid_t <= 0.0:
 		_sgrid_t = 0.10
 		_build_sgrid()
+	_lod_t -= dt
+	if _lod_t <= 0.0:
+		_lod_t = 0.15
+		_rebuild_unit_near()
 	for u in units.duplicate():
-		if is_instance_valid(u) and u.alive:
+		if not is_instance_valid(u) or not u.alive:
+			continue
+		var near_enemy: bool = bool(_unit_near.get(u.get_instance_id(), false))
+		var lod_ok: bool = u.role in ["inf", "veh", "arty"] and not near_enemy and u.target == null and str(u.order.get("type", "idle")) in ["idle", "hold"]
+		if lod_ok:
+			u._lod_dt += dt
+			if u._lod_dt < 0.21:
+				continue
+			var ldt: float = u._lod_dt
+			u._lod_dt = 0.0
+			u.update(ldt)
+		else:
+			u._lod_dt = 0.0
 			u.update(dt)
 	if sim_ticks % 3 == 0:
 		_separate()
@@ -1075,6 +1176,28 @@ func sim_step(dt: float) -> void:
 				break
 	# prune dead selection
 	_clean_sel()
+
+
+func _rebuild_unit_near() -> void:
+	_unit_near.clear()
+	var live: Array = []
+	for u in units:
+		if is_instance_valid(u) and u.alive:
+			live.append(u)
+	if live.size() > 260:
+		# very large battles: treat everything as near so full sim fidelity holds
+		for u in live:
+			_unit_near[u.get_instance_id()] = true
+		return
+	for i in live.size():
+		var a = live[i]
+		for j in range(i + 1, live.size()):
+			var b = live[j]
+			if int(a.team) == int(b.team):
+				continue
+			if a.position.distance_squared_to(b.position) <= 1500.0 * 1500.0:
+				_unit_near[a.get_instance_id()] = true
+				_unit_near[b.get_instance_id()] = true
 
 
 func _build_sgrid() -> void:
@@ -1174,12 +1297,17 @@ func toggle_ammo_mode() -> void:
 	var mode_now: String = ""
 	for u in sel:
 		if u.alive and u.kind == "tank":
-			u.ammo_mode = "he" if u.ammo_mode == "ap" else "ap"
+			u.ammo_mode = str({"ap": "he", "he": "heat", "heat": "ap"}.get(u.ammo_mode, "ap"))
 			u._ammo_warned = false
 			mode_now = u.ammo_mode
 			n += 1
 	if n > 0:
-		notify("Tank shells: " + ("HE — area blast vs infantry/buildings" if mode_now == "he" else "AP — anti-armour"), Color(0.85, 0.9, 1.0))
+		var mtxt: String = "AP — anti-armour kinetic"
+		if mode_now == "he":
+			mtxt = "HE — area blast vs infantry/buildings"
+		elif mode_now == "heat":
+			mtxt = "HEAT — shaped charge, reactive armour counters it"
+		notify("Tank shells: " + mtxt, Color(0.85, 0.9, 1.0))
 		audio.play("click", Vector2.ZERO, -10.0)
 
 
@@ -1962,7 +2090,7 @@ func fire_shell(src, t, w: Dictionary) -> void:
 		"speed": float(w.get("travel", 600.0)), "dmg": float(w.get("dmg", 60.0)),
 		"ap": float(w.get("ap", 30.0)), "blast": float(w.get("blast", 0.0)),
 		"team": src.team, "src_pos": src.position, "kind": str(w.get("kind", "shell")),
-		"src_kind": src.kind,
+		"src_kind": src.kind, "ammo_type": str(w.get("ammo_type", "ap")),
 	})
 	if str(w.get("kind", "shell")) == "atgm":
 		audio.play("missile", from, -4.0, _rng.randf_range(0.95, 1.06))
@@ -2032,7 +2160,7 @@ func _impact_shell(p: Dictionary) -> void:
 			r += tg.radius
 		if tg.position.distance_to(pos) <= r:
 			direct = true
-			var applied: float = tg.take_damage(float(p["dmg"]), float(p["ap"]), p["src_pos"], "direct", self)
+			var applied: float = tg.take_damage(float(p["dmg"]), float(p["ap"]), p["src_pos"], "direct", self, str(p.get("ammo_type", "ap")))
 			if int(p.get("team", 0)) == 0 and applied > 0.0:
 				fx.ring(pos, 9.0, Color(1, 1, 1, 0.9), 0.14)
 			if applied <= 0.0:
@@ -2886,6 +3014,8 @@ func _input(event: InputEvent) -> void:
 				_air_hotkey(4)
 			KEY_F5:
 				_air_hotkey(5)
+			KEY_F6:
+				_room_clear_hotkey()
 			KEY_BRACKETLEFT:
 				set_mode("power_plant")
 			KEY_BRACKETRIGHT:
@@ -3210,6 +3340,24 @@ func _opt_positions() -> Dictionary:
 			if is_instance_valid(ob) and ob.is_visible_in_tree():
 				var c5: Vector2 = ob.get_global_rect().get_center()
 				out["ord_" + str(ok_)] = [snappedf(c5.x, 0.1), snappedf(c5.y, 0.1)]
+	if hud.tech_open and hud.tech_panel != null:
+		for row in hud.tech_panel._rows:
+			if str(row.get("kind", "")) == "close":
+				var gr: Vector2 = hud.tech_panel.get_global_rect().position
+				var rc: Vector2 = (row["r"] as Rect2).get_center()
+				out["tech_close"] = [snappedf(gr.x + rc.x, 0.1), snappedf(gr.y + rc.y, 0.1)]
+	if hud.agency_open and hud.agency_panel != null:
+		for cc in hud.agency_panel._clicks:
+			if str(cc.get("act", "")) == "close":
+				var gr2: Vector2 = hud.agency_panel.get_global_rect().position
+				var rc2: Vector2 = (cc["r"] as Rect2).get_center()
+				out["agency_close"] = [snappedf(gr2.x + rc2.x, 0.1), snappedf(gr2.y + rc2.y, 0.1)]
+	if hud.tac_open and hud.tac_panel != null:
+		for tc in hud.tac_panel._clicks:
+			if str(tc.get("act", "")) == "close":
+				var gr3: Vector2 = hud.tac_panel.get_global_rect().position
+				var rc3: Vector2 = (tc["r"] as Rect2).get_center()
+				out["tac_close"] = [snappedf(gr3.x + rc3.x, 0.1), snappedf(gr3.y + rc3.y, 0.1)]
 	return out
 
 

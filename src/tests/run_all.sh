@@ -28,6 +28,10 @@ run_suite test_civilians.gd
 run_suite test_agents.gd
 run_suite test_infra_prisoners.gd
 run_suite test_air.gd
+run_suite test_combat2.gd
+run_suite test_ui_close.gd
+run_suite test_squad_ai.gd
+run_suite soak_big.gd
 run_suite mapcheck.gd
 run_suite mapcheck_giant.gd
 run_suite duel_matrix.gd

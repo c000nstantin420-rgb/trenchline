@@ -16,6 +16,7 @@ var _depot_cell: Vector2i = Vector2i(-1, -1)
 var _techlab_cell: Vector2i = Vector2i(-1, -1)
 var _agent_cd: float = 0.0
 var _air_cd: float = 0.0
+var _squad_ai_t: float = 0.0
 var _engineer_task: int = 0
 var _rng := RandomNumberGenerator.new()
 var _fpv_t: float = 20.0
@@ -84,6 +85,7 @@ func _think() -> void:
 	_do_research(own, hq)
 	_do_agents(own, hq)
 	_do_air(own, hq)
+	_do_squad_ai(own)
 	_do_mines(own, hq)
 	_do_engineers(own, hq)
 	_do_logistics(own)
@@ -121,6 +123,15 @@ func _has_building(kind: String) -> bool:
 		if b.alive and b.team == team and b.kind == kind:
 			return true
 	return false
+
+
+func _do_squad_ai(own: Array) -> void:
+	if game.squad_ai == null or game.time_s < _squad_ai_t:
+		return
+	_squad_ai_t = game.time_s + 0.8
+	for u in own:
+		if u.alive and u.role == "inf":
+			game.squad_ai.think(u, 0.8)
 
 
 func _air_point() -> Vector2:

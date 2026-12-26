@@ -47,7 +47,12 @@ func _draw() -> void:
 	draw_rect(Rect2(0, 0, vs.x, vs.y), Color(0.015, 0.02, 0.03, 0.985))
 	# header
 	draw_string(f, Vector2(24, 32), "TACTICAL MANAGER", HORIZONTAL_ALIGNMENT_LEFT, -1, 22, Color(0.55, 0.9, 1.0))
-	draw_string(f, Vector2(300, 31), "Giant Front — Tab / Esc close · click map = jump camera", HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(0.55, 0.63, 0.7))
+	draw_string(f, Vector2(300, 31), "Giant Front — Tab / Esc · click map = jump camera", HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(0.55, 0.63, 0.7))
+	var rtc := Rect2(vs.x - 124, 8, 100, 32)
+	draw_rect(rtc, Color(0.14, 0.22, 0.30, 0.98))
+	draw_rect(rtc, Color(0.5, 0.8, 1.0, 0.9), false, 1.2)
+	draw_string(f, Vector2(rtc.position.x + 22, rtc.position.y + 21), "CLOSE", HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color(0.9, 0.96, 1.0))
+	_clicks.append({"r": rtc, "act": "close"})
 	# tabs
 	var tx: float = 24.0
 	for tname in TABS:
@@ -231,7 +236,11 @@ func _gui_input(event: InputEvent) -> void:
 	for c in _clicks:
 		if (c["r"] as Rect2).has_point(pos):
 			var act: String = str(c["act"])
-			if act == "tab":
+			if act == "close":
+				hud.toggle_tac()
+				accept_event()
+				return
+			elif act == "tab":
 				tab = str(c["arg"])
 			elif act == "rule":
 				hud.game.automation.cycle_policy(0, str(c["arg"]))

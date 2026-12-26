@@ -220,7 +220,7 @@ const UNITS := {
 		],
 	},
 	"tank": {
-		"name": "MBT", "role": "veh", "hp": 420.0, "armor_f": 80.0, "armor_s": 35.0,
+		"name": "MBT", "role": "veh", "hp": 420.0, "armor_f": 80.0, "armor_s": 35.0, "armor_r": 30.0, "era": 1,
 		"speed": 86.0, "radius": 22.0, "vision": 320.0, "fuel": 120.0, "ammo": 24.0, "burn": 0.5,
 		"cost": {"fuel": 280.0, "ammo": 350.0, "men": 90.0}, "time": 30.0,
 		"squadsize": 0, "build": true, "canbuild": false, "turret_speed": 1.6,

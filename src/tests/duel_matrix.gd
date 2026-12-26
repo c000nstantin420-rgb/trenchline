@@ -26,6 +26,11 @@ func _run() -> void:
 		["at", "tank", 8.0, 40.0],
 		["tank", "tank", 8.0, 40.0],
 		["ifv", "rifle", 6.0, 35.0],
+		["tank", "ifv", 8.0, 45.0],
+		["ifv", "ifv", 6.0, 40.0],
+		["at", "ifv", 6.0, 35.0],
+		["rifle", "ifv", 6.0, 40.0],
+		["tank", "rifle", 6.0, 35.0],
 	]
 	var fails: int = 0
 	for pr in pairs:
@@ -55,6 +60,9 @@ func _run() -> void:
 			print("  DBG b: pos=%s hp=%.0f ord=%s tgt=%s path=%d" % [str(game.world.cell_of(ub.position)), ub.hp, str(ub.order.get("type", "?")), str(ub.target != null), ub.path.size()])
 			fails += 1
 			print("FAIL  duel did not resolve: %s vs %s" % [ka, kb])
+		elif dt > 25.0:
+			fails += 1
+			print("FAIL  duel exceeded 25 s: %s vs %s took %.1fs" % [ka, kb, dt])
 	print("DUEL RESULT: %d pairs, %d unresolved" % [pairs.size(), fails])
 	quit(1 if fails > 0 else 0)
 

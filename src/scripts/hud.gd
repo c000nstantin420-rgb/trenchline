@@ -100,8 +100,10 @@ const ORDER_DEFS := [
 class TechPanel extends Control:
 	var hud = null
 	var _rows: Array = []
+	var draw_done: bool = false
 
 	func _draw() -> void:
+		draw_done = false
 		var g = hud.game
 		if g == null or g.tech == null:
 			return
@@ -115,11 +117,16 @@ class TechPanel extends Control:
 		draw_rect(Rect2(px, py, pw, ph), Color(0.05, 0.07, 0.095, 0.98))
 		draw_rect(Rect2(px, py, pw, ph), Color(0.38, 0.68, 0.9, 0.9), false, 1.5)
 		_hud_text(f, Vector2(px + 20, py + 30), "RESEARCH & UPGRADES", 18, Color(0.55, 0.9, 1.0))
-		_hud_text(f, Vector2(px + pw - 150, py + 30), "Y / ESC close", 11, Color(0.6, 0.68, 0.75))
+		_hud_text(f, Vector2(px + pw - 150, py + 30), "Y / ESC", 11, Color(0.6, 0.68, 0.75))
+		var rclose := Rect2(px + pw - 108, py + 8, 92, 32)
+		draw_rect(rclose, Color(0.14, 0.22, 0.30, 0.98))
+		draw_rect(rclose, Color(0.5, 0.8, 1.0, 0.9), false, 1.2)
+		_hud_text(f, Vector2(rclose.position.x + 20, rclose.position.y + 21), "CLOSE", 13, Color(0.9, 0.96, 1.0))
 		var t = g.tech
 		var pool: Dictionary = g.pools[0]
 		_hud_text(f, Vector2(px + 20, py + 52), "Research %d   Cash %d" % [int(pool.get("research", 0.0)), int(pool.get("cash", 0.0))], 12, Color(0.85, 0.9, 0.95))
 		_rows.clear()
+		_rows.append({"r": rclose, "kind": "close", "id": ""})
 		var y: float = py + 66.0
 		var cur_id: String = str(t.cur[0])
 		if cur_id != "":
@@ -186,6 +193,7 @@ class TechPanel extends Control:
 			_hud_text(f, Vector2(r2.position.x + 236, r2.position.y + 15), str(d2.get("desc", "")).substr(0, 62), 10, Color(0.62, 0.7, 0.78))
 			_hud_text(f, Vector2(r2.end.x - 196, r2.position.y + 15), stat2, 11, col2)
 			y += 24.0
+		draw_done = true
 
 	func _hud_text(f: Font, pos: Vector2, text: String, sz: int, col: Color) -> void:
 		draw_string(f, pos, text, HORIZONTAL_ALIGNMENT_LEFT, -1, sz, col)
@@ -197,6 +205,10 @@ class TechPanel extends Control:
 				return
 			for row in _rows:
 				if (row["r"] as Rect2).has_point(event.position):
+					if str(row["kind"]) == "close":
+						hud.toggle_tech()
+						accept_event()
+						return
 					if str(row["kind"]) == "tech":
 						if not g.tech.start_research(0, str(row["id"])):
 							pass
@@ -843,7 +855,7 @@ func _buildMenu() -> void:
 	var sp := Control.new()
 	sp.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	head.add_child(sp)
-	var ver := _lbl("v2.0.0-alpha13 · Giant Front", 12, Color(0.45, 0.52, 0.58))
+	var ver := _lbl("v2.0.0-alpha14 · Giant Front", 12, Color(0.45, 0.52, 0.58))
 	ver.size_flags_vertical = Control.SIZE_SHRINK_END
 	head.add_child(ver)
 	var sub := _lbl("Modern Warfare RTS — Supply Lines · Trenches · Steel", 12, Color(0.78, 0.85, 0.9))

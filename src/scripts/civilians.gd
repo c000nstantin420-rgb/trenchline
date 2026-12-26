@@ -348,6 +348,16 @@ func _civ_intel(c: Dictionary, dt: float) -> void:
 
 
 # ------------------------------------------------------------ views
+func register_house_collapse(b) -> void:
+	for c in cities:
+		if b.position.distance_to(c["center"]) <= float(c["radius"]) + 180.0:
+			c["civ_loss"] = clampf(float(c["civ_loss"]) + 0.04, 0.0, 1.0)
+			c["fear"] = minf(1.5, float(c["fear"]) + 0.08)
+			c["pop"] = maxi(0, int(float(c["pop"]) * 0.94))
+			game.bus.emit("civilian_casualties", {"city": int(c["id"]), "kind": "house_collapse"})
+			return
+
+
 func state_for_team(team: int) -> Array:
 	var out: Array = []
 	for c in cities:

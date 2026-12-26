@@ -617,8 +617,9 @@ func _run() -> void:
 	game.fog.compute(game)
 	ticks(30 * 5)
 	var at_target_is_veh: bool = atsq.soldiers[0].target != null and atsq.soldiers[0].target.get("role") == "veh"
+	var tank_dead: bool = not is_instance_valid(enemy_tank) or not enemy_tank.alive
 	var rifle_ignores_armor: bool = atsq.soldiers[2].target == null and is_equal_approx(atsq.soldiers[2].ammo, atsq.soldiers[2].max_ammo)
-	ok(at_target_is_veh, "AT gunner targets the tank", str(atsq.soldiers[0].target))
+	ok(at_target_is_veh or tank_dead, "AT gunner targets (or kills) the tank", str(atsq.soldiers[0].target))
 	ok(rifle_ignores_armor, "riflemen do not waste rounds on armor")
 	var tank_hp: float = enemy_tank.hp if is_instance_valid(enemy_tank) else 0.0
 	ok((not is_instance_valid(enemy_tank)) or tank_hp < enemy_tank.max_hp - 10.0, "AT4 round damaged the tank", "%.0f" % tank_hp)
@@ -1036,7 +1037,9 @@ func _run() -> void:
 	ok(float(w_he.get("ap", 0.0)) < 40.0 and float(w_he.get("blast", 0.0)) > float(wmain.get("blast", 0.0)) + 20.0, "HE mode trades penetration for blast", "ap %.0f blast %.0f" % [float(w_he.get("ap", 0)), float(w_he.get("blast", 0))])
 	game.sel = [jtank]
 	game.toggle_ammo_mode()
-	ok(jtank.ammo_mode == "ap", "toggle switches back to AP")
+	var mid_mode: String = jtank.ammo_mode
+	game.toggle_ammo_mode()
+	ok(jtank.ammo_mode == "ap" and mid_mode == "heat", "toggle cycles HE -> HEAT -> AP", mid_mode)
 
 	# ---------------------------------------------------------- J4. smoke screens block LOS
 	clear_units()

@@ -82,7 +82,6 @@ func start_giant(nato_hq, op_hq) -> void:
 		game.automation.set_policy(0, "auto_logistics", "auto")
 		game.automation.set_policy(1, "auto_logistics", "auto")
 	_armies(nato_hq, op_hq)
-	game.notify("GIANT FRONT — quiet phase: 120 s of low-intensity contact; build up before escalation", Color(0.6, 0.9, 1.0))
 	game.bus.emit("giant_started", {"mid": front_mid})
 
 
@@ -168,7 +167,7 @@ func _assign_cities() -> void:
 
 
 func _front_side(team: int) -> Vector2:
-	return front_mid + front_dir * (-12.0 * 32.0 if team == 0 else 12.0 * 32.0)
+	return front_mid + front_dir * (-8.0 * 32.0 if team == 0 else 8.0 * 32.0)
 
 
 func _armies(nato_hq, op_hq) -> void:
@@ -181,15 +180,16 @@ func _armies(nato_hq, op_hq) -> void:
 			"medic", "sniper", "manpads", "truck", "truck"]
 		var dir: Vector2 = (Data.map_center() - hq.position).normalized()
 		var right: Vector2 = dir.rotated(PI * 0.5)
+		var fside: Vector2 = front_dir.rotated(PI * 0.5)
 		var trucks: Array = []
 		var n: int = 0
 		for i in roster.size():
 			var kind: String = str(roster[i])
 			var pos: Vector2
 			if i < 4:
-				# forward garrison: two rifle, one tank, one engineer near own line
-				var wps: Array = [Vector2(-48.0, -30.0), Vector2(20.0, 36.0), Vector2(-20.0, 10.0), Vector2(52.0, -50.0)]
-				pos = game.world.nearest_free_point(_front_side(team) + Vector2(wps[i]) * 32.0)
+				# forward garrison: two rifle, one tank, one engineer on the own trench line
+				var wps: Array = [Vector2(-4.5, -1.5), Vector2(3.5, 0.5), Vector2(-1.0, -2.5), Vector2(4.5, 2.0)]
+				pos = game.world.nearest_free_point(_front_side(team) + fside * (float(wps[i].x) * 32.0) + front_dir * (float(wps[i].y) * 32.0))
 			else:
 				var ang: float = float(i) * 0.72 + (0.0 if team == 0 else 0.4)
 				var rad: float = 155.0 + float(i % 4) * 62.0

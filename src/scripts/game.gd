@@ -892,6 +892,11 @@ func start_game() -> void:
 			cam_target = nato_hq.position
 		if giant != null:
 			giant.start_giant(nato_hq, op_hq)
+			if nato_hq != null:
+				# Open at the own front line so the preconfigured front is visible right away.
+				cam_target = giant.front_mid - giant.front_dir * (6.0 * 32.0)
+				camera.position = cam_target
+				cam_zoom = 1.0
 		fog.compute(self)
 		audio.start_music()
 		notify(_scenario_banner(), Color(0.55, 0.9, 1.0))

@@ -92,8 +92,8 @@ class TechPanel extends Control:
 		var f: Font = ThemeDB.fallback_font
 		var vs: Vector2 = size
 		draw_rect(Rect2(0, 0, vs.x, vs.y), Color(0.01, 0.02, 0.03, 0.62))
-		var pw: float = 760.0
-		var ph: float = minf(580.0, vs.y - 24.0)
+		var pw: float = 860.0
+		var ph: float = minf(520.0, vs.y - 24.0)
 		var px: float = (vs.x - pw) * 0.5
 		var py: float = (vs.y - ph) * 0.5
 		draw_rect(Rect2(px, py, pw, ph), Color(0.05, 0.07, 0.095, 0.98))
@@ -148,8 +148,8 @@ class TechPanel extends Control:
 				scol = Color(0.6, 0.86, 1.0) if Data.pool_ok(pool, cost) else Color(1.0, 0.6, 0.42)
 			draw_rect(r, Color(0.09, 0.12, 0.16, 0.9))
 			_hud_text(f, Vector2(r.position.x + 8, r.position.y + 15), str(d.get("name", id)), 12, Color(0.92, 0.95, 1.0))
-			_hud_text(f, Vector2(r.position.x + 240, r.position.y + 15), str(d.get("desc", "")).substr(0, 46), 10, Color(0.62, 0.7, 0.78))
-			_hud_text(f, Vector2(r.end.x - 150, r.position.y + 15), stat, 11, scol)
+			_hud_text(f, Vector2(r.position.x + 236, r.position.y + 15), str(d.get("desc", "")).substr(0, 62), 10, Color(0.62, 0.7, 0.78))
+			_hud_text(f, Vector2(r.end.x - 196, r.position.y + 15), stat, 11, scol)
 			y += 24.0
 		y += 12.0
 		_hud_text(f, Vector2(px + 20, y + 12), "UPGRADES (instant, one-time)", 13, Color(0.95, 0.82, 0.45))
@@ -167,8 +167,8 @@ class TechPanel extends Control:
 			var col2: Color = Color(0.5, 0.95, 0.65) if owned else (Color(0.6, 0.86, 1.0) if t.can_buy_upgrade(0, str(id)) else Color(1.0, 0.62, 0.45))
 			draw_rect(r2, Color(0.09, 0.12, 0.16, 0.9))
 			_hud_text(f, Vector2(r2.position.x + 8, r2.position.y + 15), str(d2.get("name", id)), 12, Color(0.92, 0.95, 1.0))
-			_hud_text(f, Vector2(r2.position.x + 240, r2.position.y + 15), str(d2.get("desc", "")).substr(0, 46), 10, Color(0.62, 0.7, 0.78))
-			_hud_text(f, Vector2(r2.end.x - 150, r2.position.y + 15), stat2, 11, col2)
+			_hud_text(f, Vector2(r2.position.x + 236, r2.position.y + 15), str(d2.get("desc", "")).substr(0, 62), 10, Color(0.62, 0.7, 0.78))
+			_hud_text(f, Vector2(r2.end.x - 196, r2.position.y + 15), stat2, 11, col2)
 			y += 24.0
 
 	func _hud_text(f: Font, pos: Vector2, text: String, sz: int, col: Color) -> void:
@@ -782,7 +782,7 @@ func _buildMenu() -> void:
 	var sp := Control.new()
 	sp.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	head.add_child(sp)
-	var ver := _lbl("v2.0.0-alpha4 · Giant Front", 12, Color(0.45, 0.52, 0.58))
+	var ver := _lbl("v2.0.0-alpha5 · Giant Front", 12, Color(0.45, 0.52, 0.58))
 	ver.size_flags_vertical = Control.SIZE_SHRINK_END
 	head.add_child(ver)
 	var sub := _lbl("Modern Warfare RTS — Supply Lines · Trenches · Steel", 12, Color(0.78, 0.85, 0.9))
@@ -921,6 +921,8 @@ func _on_tech_btn() -> void:
 func toggle_tech() -> void:
 	tech_open = not tech_open
 	if tech_panel != null:
+		if tech_open:
+			tech_panel.move_to_front()
 		tech_panel.visible = tech_open
 		tech_panel.queue_redraw()
 	if game != null and game.audio != null:

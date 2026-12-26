@@ -347,7 +347,16 @@ valley/river/city remain selectable in the menu (cycle MAP); missions keep their
   `mapcheck` 150, **`mapcheck_giant` 120** (zones ≥8, refineries ≥4, airfields ≥2, 24 checkpoints,
   towns/houses, elevation/water, rail flat, trench components, coverage 81 %, HQ paths), duel 5/5.
   (AI pontoon now builds from the engineer's own bank; pontoon test window 22 s.)
-- Version strings unified to `2.0.0-alpha1` (project/hud/status).
+- Version strings unified to `2.0.0-alpha1` (`v`, HUD, project). `__tl` now also exposes `map/mw/mh`.
+- **alpha2**: vegetation density per area (giant trees/bushes/rocks ×0.33 → 273k prims instead of ~740k).
+  Live browser verification on giant: BOOT **17.2 s** (≤25 target), steady **11 fps** (baseline 256 map
+  was 6.8; early T+1.7 sample 3.9–4.4 due to lazy-chunk build hitches — smoothing pending), draws 263
+  (≤280), JS_ERRORS []. `webtest_persist.py`: OVERALL PASS (default map **giant** → reload keeps
+  RES/AI, MAP click giant→valley persists, 2nd click valley→river deploys into river with units=17).
+  `webtest_ipad.py`: OVERALL PASS at 1024×768 on giant (play/select/rotate/attack). Vision check of
+  02_play.png: terrain readable, 10-zone strip fits, minimap 4:3 with round zone rings, no tofu/overlaps.
+- Wave 0 remaining (P0.3 deeper perf): building MultiMesh batching, shadows default / auto-gfx tuning,
+  chunk-hitch smoothing, sim LOD. Contracts/status: skill `trenchline-rts` → `references/giant-front.md`.
 
 ## Controls & HUD (touch-first iPad)
 - **Camera rotation**: Q/E keys, HUD `⟲ ⟳` buttons (touch), and **two-finger twist** on touch

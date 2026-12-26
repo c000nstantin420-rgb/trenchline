@@ -114,5 +114,14 @@ func _run() -> void:
 			ja = true
 	ok(jfound, "DF jammer contact stored from comms")
 	ok(ja, "jam_detected alert raised")
+	# Tactical Manager draws without errors (headless _draw)
+	game.hud.toggle_tac()
+	await process_frame
+	await process_frame
+	await process_frame
+	ok(game.hud.tac_open, "Tactical Manager opens")
+	ok(game.hud.tac_panel.draw_done, "Tactical Manager _draw completes without errors")
+	game.hud.toggle_tac()
+	ok(not game.hud.tac_open, "Tactical Manager closes")
 	print("RESULT: %d passed, %d failed" % [passed, failed])
 	quit(1 if failed > 0 else 0)

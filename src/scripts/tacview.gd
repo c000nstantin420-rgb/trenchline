@@ -7,6 +7,7 @@ const Art = preload("res://scripts/art.gd")
 
 var hud = null
 var tab: String = "SITUATION"
+var draw_done: bool = false
 const TABS := ["SITUATION", "LINKS", "RULES", "LOGISTICS", "CITIES"]
 var _mm_tex: Texture2D = null
 var _clicks: Array = []
@@ -24,12 +25,12 @@ func _ensure_tex() -> void:
 
 
 func _w2m(p: Vector2, r: Rect2) -> Vector2:
-	var mpx: Vector2 = hud.game.world.map_px()
+	var mpx: Vector2 = Data.map_px()
 	return Vector2(r.position.x + p.x / mpx.x * r.size.x, r.position.y + p.y / mpx.y * r.size.y)
 
 
 func _m2w(p: Vector2, r: Rect2) -> Vector2:
-	var mpx: Vector2 = hud.game.world.map_px()
+	var mpx: Vector2 = Data.map_px()
 	return Vector2((p.x - r.position.x) / r.size.x * mpx.x, (p.y - r.position.y) / r.size.y * mpx.y)
 
 
@@ -39,10 +40,11 @@ func _draw() -> void:
 	if g == null:
 		return
 	_ensure_tex()
+	draw_done = false
 	var f: Font = ThemeDB.fallback_font
 	var vs: Vector2 = size
 	_px_size = vs
-	draw_rect(Rect2(0, 0, vs.x, vs.y), Color(0.015, 0.02, 0.03, 0.93))
+	draw_rect(Rect2(0, 0, vs.x, vs.y), Color(0.015, 0.02, 0.03, 0.985))
 	# header
 	draw_string(f, Vector2(24, 32), "TACTICAL MANAGER", HORIZONTAL_ALIGNMENT_LEFT, -1, 22, Color(0.55, 0.9, 1.0))
 	draw_string(f, Vector2(300, 31), "Giant Front — Tab / Esc close · click map = jump camera", HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(0.55, 0.63, 0.7))
@@ -75,12 +77,12 @@ func _draw() -> void:
 	for u in g.units:
 		if u.alive and u.team == 0 and u.role == "air":
 			var cp: Vector2 = _w2m(u.position, mr)
-			var rr: float = u.vision_px() / g.world.map_px().x * mr.size.x
+			var rr: float = u.vision_px() / Data.map_px().x * mr.size.x
 			draw_arc(cp, rr, 0.0, TAU, 28, Color(0.45, 0.8, 1.0, 0.35), 1.2)
 	# zones
 	for z in g.world.zones:
 		var zc: Vector2 = _w2m(z["center"], mr)
-		var zr: float = float(z["radius"]) / g.world.map_px().x * mr.size.x
+		var zr: float = float(z["radius"]) / Data.map_px().x * mr.size.x
 		var own: int = int(z.get("owner", -1))
 		var zcol: Color = Color(0.45, 0.8, 1.0, 0.85) if own == 0 else (Color(1.0, 0.45, 0.4, 0.85) if own == 1 else Color(0.75, 0.78, 0.82, 0.6))
 		if bool(z.get("key", false)):
@@ -219,6 +221,7 @@ func _draw() -> void:
 				if cy > vs.y - 50.0:
 					break
 	draw_string(f, Vector2(24, vs.y - 12), "TAB tactical · Y research · Q/E rotate · intel contacts are estimates (source: sight / sigint / drone)", HORIZONTAL_ALIGNMENT_LEFT, -1, 10, Color(0.45, 0.52, 0.6))
+	draw_done = true
 
 
 func _gui_input(event: InputEvent) -> void:

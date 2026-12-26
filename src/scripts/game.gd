@@ -389,6 +389,8 @@ func _spawn_vanguard(op_hq, nato_hq) -> void:
 		var zt: Vector2 = nato_hq.position
 		var bd: float = 1e12
 		for z in world.zones:
+			if bool(z["key"]):
+				continue
 			var dz: float = Vector2(z["center"]).distance_to(op_hq.position)
 			if dz < bd:
 				bd = dz

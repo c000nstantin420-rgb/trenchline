@@ -440,14 +440,14 @@ func _do_expand(own: Array, hq) -> void:
 		return
 	_expand_t = 8.0
 	var lvl: int = _lvl()
-	var grace: float = [90.0, 60.0, 30.0][lvl]
+	var grace: float = [120.0, 60.0, 30.0][lvl]
 	if game.time_s < grace:
 		return
 	var mine_z: int = 0
 	for z in game.world.zones:
 		if int(z["owner"]) == team:
 			mine_z += 1
-	var cap_z: int = 1 if (lvl == 0 and game.time_s < 200.0) else 2
+	var cap_z: int = 1 if (lvl == 0 and game.time_s < 240.0) else 2
 	if game.time_s > 300.0:
 		cap_z += 1
 	if mine_z >= cap_z:
@@ -662,7 +662,7 @@ func _do_counter_battery(own: Array) -> void:
 func _do_waves(own: Array, hq) -> void:
 	if not _wave_init:
 		_wave_init = true
-		_wave_t = [105.0, 58.0, 26.0][_lvl()]
+		_wave_t = [150.0, 58.0, 26.0][_lvl()]
 	if _staging:
 		_stage_t -= 1.5
 		if _stage_t <= 0.0:
@@ -680,7 +680,7 @@ func _do_waves(own: Array, hq) -> void:
 	_wave_t -= 1.5
 	if _wave_t > 0.0:
 		return
-	_wave_t = [75.0, 45.0, 26.0][_lvl()]
+	_wave_t = [100.0, 45.0, 26.0][_lvl()]
 	var army: int = 0
 	for u in own:
 		if u.kind in ["rifle", "tank", "ifv", "at", "aa"] and u.garrison == null and not _raid_units.has(u) and not u.has_meta("vanguard"):
@@ -690,7 +690,7 @@ func _do_waves(own: Array, hq) -> void:
 	_stage_target = _pick_target(hq)
 	if _stage_target.is_empty():
 		return
-	_wave_size = mini(_wave_size + 2, 16)
+	_wave_size = mini(_wave_size + 2, int([6, 10, 14][_lvl()]))
 	_staging = true
 	_stage_t = [14.0, 10.0, 7.0][_lvl()]
 	var hq_pos: Vector2 = hq.position

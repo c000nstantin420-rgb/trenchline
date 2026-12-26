@@ -1330,7 +1330,7 @@ func fire_bullet(src, t, w: Dictionary, _i: int) -> void:
 	var from: Vector2 = src.position + Vector2.from_angle(src.turret_a if src.has_turret else src.heading) * reach
 	var to: Vector2 = _target_point(t)
 	var dist: float = from.distance_to(to)
-	var falloff: float = clampf(1.35 - dist / maxf(float(w.get("range", 200.0)), 1.0), 0.45, 1.0)
+	var falloff: float = clampf(1.45 - dist / maxf(float(w.get("range", 200.0)), 1.0), 0.55, 1.0)
 	var dmg: float = float(w.get("dmg", 5.0)) * falloff
 	if src.role == "inf":
 		var sc: Vector2i = src.cell()

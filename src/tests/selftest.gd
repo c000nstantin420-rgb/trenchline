@@ -1231,6 +1231,55 @@ func _run() -> void:
 	ok(not world.mines.has(li), "AI cleared the player mine")
 	game.time_s = l_t0
 
+	# ---------------------------------------------------------- P1. touch gestures: pinch zoom + two-finger twist
+	clear_units()
+	var p_old_state: String = game.state
+	game.state = "play"
+	var p_old_yaw: float = game.cam_yaw
+	var p_old_zoom: float = game.cam_zoom
+	var p_old_tgt: Vector2 = game.cam_target
+	game.cam_yaw = 0.0
+	game.cam_zoom = 1.0
+	var p_cc: Vector2 = Vector2(620, 380)
+	game._touches.clear()
+	game._touch_valid = false
+	var p_t0 := InputEventScreenTouch.new()
+	p_t0.index = 0
+	p_t0.pressed = true
+	p_t0.position = p_cc + Vector2(-60, 0)
+	game._unhandled_input(p_t0)
+	var p_t1 := InputEventScreenTouch.new()
+	p_t1.index = 1
+	p_t1.pressed = true
+	p_t1.position = p_cc + Vector2(60, 0)
+	game._unhandled_input(p_t1)
+	var p_d0 := InputEventScreenDrag.new()
+	p_d0.index = 0
+	p_d0.position = p_cc + Vector2(-60, 0)
+	game._unhandled_input(p_d0)
+	var p_d1 := InputEventScreenDrag.new()
+	p_d1.index = 1
+	p_d1.position = p_cc + Vector2(60, 0)
+	game._unhandled_input(p_d1)
+	ok(is_equal_approx(game.cam_zoom, 1.0), "two-finger baseline does not jump zoom", "zoom=%.2f" % game.cam_zoom)
+	var p_d2 := InputEventScreenDrag.new()
+	p_d2.index = 1
+	p_d2.position = p_cc + Vector2(85, 85)
+	game._unhandled_input(p_d2)
+	ok(absf(game.cam_yaw) > 0.2, "two-finger twist rotates the camera yaw", "yaw=%.3f" % game.cam_yaw)
+	ok(game.cam_zoom > 1.05, "spreading two fingers zooms in", "zoom=%.2f" % game.cam_zoom)
+	var p_d3 := InputEventScreenDrag.new()
+	p_d3.index = 1
+	p_d3.position = p_cc + Vector2(20, 0)
+	game._unhandled_input(p_d3)
+	ok(game.cam_zoom < 1.05, "pinching two fingers zooms out", "zoom=%.2f" % game.cam_zoom)
+	game._touches.clear()
+	game._touch_valid = false
+	game.cam_yaw = p_old_yaw
+	game.cam_zoom = p_old_zoom
+	game.cam_target = p_old_tgt
+	game.state = p_old_state
+
 	# ---------------------------------------------------------- M0. artillery moves on plain click, fires in Attack mode
 	clear_units()
 	var m_how = mk("howitzer", 0, near(Vector2(160, 140)))

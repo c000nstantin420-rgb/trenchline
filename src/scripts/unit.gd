@@ -730,7 +730,24 @@ func _tick_attack(dt: float) -> void:
 
 
 func _reach_against(t) -> float:
-	# engagement distance vs this target: respect the AP-vs-infantry close-range caps in _w_should_use
+	# infantry: close to an effective distance so the whole squad's weapons are inside their range
+	# (unit.weapons is empty for squads → previously 0 → squads ran into melee and milled around)
+	if role == "inf":
+		var comp: Array = Data.INF_COMP.get(kind, [])
+		var rmin: float = 0.0
+		var rmax: float = 0.0
+		for c in comp:
+			var sw: Dictionary = Data.SOLDIER_WEAPONS.get(str(c[0]), {})
+			var rr: float = float(sw.get("range", 200.0))
+			if rmin <= 0.0 or rr < rmin:
+				rmin = rr
+			rmax = maxf(rmax, rr)
+		if rmin <= 0.0:
+			rmin = 200.0
+		if kind == "sniper" or kind == "at":
+			return rmax * 0.8
+		return rmin * 0.65
+	# veh/arty: engagement distance vs this target: respect the AP-vs-infantry close-range caps in _w_should_use
 	var best: float = 0.0
 	var is_unit: bool = "role" in t
 	for w in weapons:

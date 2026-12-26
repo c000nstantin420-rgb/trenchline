@@ -7,7 +7,7 @@ const Art = preload("res://scripts/art.gd")
 
 const TS := 32.0
 const HU := Data.ELEV_UNIT
-const CHUNK := 44
+const CHUNK := 64
 const BASE_DIST := 36.0
 const PITCH_DEG := -50.0
 const FOV := 40.0

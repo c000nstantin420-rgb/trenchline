@@ -5,7 +5,7 @@ extends RefCounted
 const MAPS := {
 	"giant": {
 		"name": "GIANT FRONT", "w": 512, "h": 384, "seed": 9027,
-		"counts": {"fields": 252, "mud": 90, "forest": 276, "hills": 48, "oil": 36, "factory": 18,
+		"counts": {"fields": 252, "mud": 90, "forest": 276, "dense": 18, "hills": 48, "oil": 36, "factory": 18,
 			"station": 18, "bunker": 30, "refinery": 4, "airfield": 3},
 		"checkpoints": 24, "extra_zones": "refineries",
 	},

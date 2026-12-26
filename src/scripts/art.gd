@@ -670,7 +670,7 @@ static func minimap_tex(world) -> ImageTexture:
 	var img: Image = Image.create(Data.MAPW, Data.MAPH, false, Image.FORMAT_RGBA8)
 	var cols: Array = [
 		Color("#3f4d35"), Color("#5d5335"), Color("#22301d"), Color("#6b675e"),
-		Color("#8a857d"), Color("#2a4d6a"), Color("#3f3527"),
+		Color("#8a857d"), Color("#2a4d6a"), Color("#3f3527"), Color("#16240f"),
 	]
 	for y in Data.MAPH:
 		for x in Data.MAPW:

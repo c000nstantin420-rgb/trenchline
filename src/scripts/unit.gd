@@ -579,7 +579,10 @@ func update(dt: float) -> void:
 			_tick_enter_ifv(dt)
 
 	if _moved and max_fuel > 0.0:
-		fuel = maxf(0.0, fuel - burn * dt)
+		var fburn: float = burn
+		if game.terrain != null:
+			fburn *= game.terrain.fuel_mult(position)
+		fuel = maxf(0.0, fuel - fburn * dt)
 		if fuel <= 0.0 and not _fuel_warned:
 			_fuel_warned = true
 			if team == 0:
@@ -1398,7 +1401,7 @@ func take_damage(dmg: float, ap: float, from_pos: Vector2, dtype: String, g) -> 
 		return _damage_soldiers(dmg, ap, from_pos, dtype, g)
 	var applied: float = dmg
 	var is_inf: bool = role == "inf"
-	if role == "veh":
+	if role == "veh" and dtype != "fire":
 		var armor: float = _armor_vs(from_pos)
 		if ap < armor * 0.3:
 			if g != null and team == 0:

@@ -1,6 +1,7 @@
 extends Node2D
 const EventBusScript = preload("res://scripts/event_bus.gd")
 const TechScript = preload("res://scripts/tech.gd")
+const TerrainScript = preload("res://scripts/terrain.gd")
 ## Game.gd — root controller: simulation, combat, logistics, camera, input.
 
 const Data = preload("res://scripts/data.gd")
@@ -111,9 +112,55 @@ var _web_t: float = 0.0
 var view3d = null
 var bus = null
 var tech = null
+var terrain = null
 var mods: Dictionary = {}
+var _qa_mode: bool = false
+var _qa_t: float = 0.0
 var mod_order: Array = []
 var drag_now_px: Vector2 = Vector2.ZERO
+
+
+func _qa_tick(delta: float) -> void:
+	if not _qa_mode:
+		return
+	_qa_t -= delta
+	if _qa_t > 0.0:
+		return
+	_qa_t = 0.35
+	var cmd: String = str(JavaScriptBridge.eval("(function(){var c=window.__tl_cmd||'';window.__tl_cmd='';return c;})()", true))
+	if cmd != "":
+		_qa_fire_demo()
+
+
+func _qa_fire_demo() -> void:
+	var w = world
+	var best := Vector2i(-1, -1)
+	var best_d: float = 1e18
+	for pass_g in [Data.G_FOREST_DENSE, Data.G_FOREST]:
+		for y in range(16, w.MAPH - 16):
+			for x in range(16, w.MAPW - 16):
+				var i: int = y * w.MAPW + x
+				if w.bi[i] == 0 and w.strct[i] == 0 and int(w.ground[i]) == int(pass_g) and w.elev[i] == 0:
+					var d: float = Vector2(x, y).distance_squared_to(Vector2(float(w.MAPW) * 0.55, float(w.MAPH) * 0.5))
+					if d < best_d:
+						best_d = d
+						best = Vector2i(x, y)
+		if best.x >= 0:
+			break
+	if best.x < 0:
+		return
+	var p: Vector2 = w.tile_center(best)
+	cam_target = p
+	for yy in range(best.y - 8, best.y + 9):
+		for xx in range(best.x - 8, best.x + 9):
+			if w.in_bounds(xx, yy):
+				var ii: int = yy * w.MAPW + xx
+				fog.exp0[ii] = 255
+				fog.vis0[ii] = 255
+	if terrain != null:
+		terrain.ignite(p, 110.0)
+		terrain.apply_crater(p + Vector2(150.0, 70.0), 34.0)
+	notify("QA: terrain fx", Color(1.0, 0.8, 0.4))
 
 
 func _web_status(delta: float) -> void:
@@ -124,7 +171,7 @@ func _web_status(delta: float) -> void:
 		return
 	_web_t = 0.5
 	var d: Dictionary = {
-		"v": "2.0.0-alpha5", "map": str(Data.MAP_ID), "mw": int(Data.MAPW), "mh": int(Data.MAPH), "state": state, "cash": int(pools[0].get("cash", 0.0)), "research": int(pools[0].get("research", 0.0)), "tech_open": bool(hud != null and hud.tech_open), "t": snappedf(time_s, 0.1), "units": units.size(),
+		"v": "2.0.0-alpha6", "map": str(Data.MAP_ID), "mw": int(Data.MAPW), "mh": int(Data.MAPH), "state": state, "cash": int(pools[0].get("cash", 0.0)), "research": int(pools[0].get("research", 0.0)), "tech_open": bool(hud != null and hud.tech_open), "fires": int(terrain.stats()["fires"]) if terrain != null else 0, "scars": int(terrain.stats()["scars"]) if terrain != null else 0, "t": snappedf(time_s, 0.1), "units": units.size(),
 		"fps": int(Engine.get_frames_per_second()), "winner": winner,
 		"vp0": snappedf(float(vp[0]), 0.1), "vp1": snappedf(float(vp[1]), 0.1),
 		"kills0": int(stats.get("kills", [0, 0])[0]), "yaw": cam_yaw, "zoom": cam_zoom, "mode": mode, "sel": sel.size(), "end_reason": end_reason, "vp": [float(vp[0]), float(vp[1])], "zones": _zones_summary(), "tut": tutorial_index(), "prog0": [float(world.zones[0]["prog"]), int(world.zones[0]["prog_team"])] if world.zones.size() > 0 else [], "pools": [int(pools[0]["fuel"]), int(pools[0]["ammo"])],
@@ -200,6 +247,8 @@ func _ready() -> void:
 		cam_target = hq.position
 	camera.position = cam_target
 
+	if OS.has_feature("web"):
+		_qa_mode = bool(JavaScriptBridge.eval("location.search.indexOf('qa=1')>=0", true))
 	if auto_start:
 		auto_start = false
 		start_game()
@@ -208,6 +257,8 @@ func _ready() -> void:
 func _register_mods() -> void:
 	tech = TechScript.new()
 	register_mod("tech", tech)
+	terrain = TerrainScript.new()
+	register_mod("terrain", terrain)
 
 
 func register_mod(mname: String, m) -> void:
@@ -259,6 +310,8 @@ func start_game() -> void:
 	pools = [Data.POOL_START[0].duplicate(), Data.POOL_START[1].duplicate()]
 	if tech != null:
 		tech.reset()
+	if terrain != null:
+		terrain.reset()
 	for t0 in 2:
 		for k0 in pools[t0].keys():
 			pools[t0][k0] = float(pools[t0][k0]) * smul
@@ -498,6 +551,7 @@ func _process(delta: float) -> void:
 		pass
 	_update_visibility(delta)
 	_update_overlays()
+	_qa_tick(delta)
 	_web_status(delta)
 	# camera shake
 	if _shake > 0.0:
@@ -964,7 +1018,8 @@ func unit_visible_to(u, observer_team: int) -> bool:
 	var c: Vector2i = world.cell_of(u.position)
 	if bool(u.def.get("stealth", false)) and float(u.reveal_t) <= 0.0:
 		concealed = true
-	if world.ground_at(c.x, c.y) == Data.G_FOREST and float(u.reveal_t) <= 0.0:
+	var tground: int = world.ground_at(c.x, c.y)
+	if (tground == Data.G_FOREST or tground == Data.G_FOREST_DENSE) and float(u.reveal_t) <= 0.0:
 		concealed = true
 	if not concealed:
 		return true
@@ -975,9 +1030,16 @@ func unit_visible_to(u, observer_team: int) -> bool:
 		if e.role == "air":
 			if e.kind == "recon" and d <= Data.DRONE_FOREST_DETECT:
 				return true
-		elif d <= Data.FOREST_SNEAK_SEE:
+		elif d <= forest_see_radius(e, tground):
 			return true
 	return false
+
+
+func forest_see_radius(observer, target_ground: int) -> float:
+	var lim: float = Data.FOREST_SNEAK_SEE
+	if target_ground == Data.G_FOREST and observer.get("role") != "air":
+		lim = maxf(lim, observer.vision_px() * Data.LIGHT_FOREST_CONCEAL)
+	return lim
 
 
 func soldier_visible_to(s, observer_team: int) -> bool:
@@ -998,7 +1060,8 @@ func soldier_visible_to(s, observer_team: int) -> bool:
 	if bool(sq.def.get("stealth", false)) and float(s.reveal_t) <= 0.0:
 		concealed = true
 	var c: Vector2i = world.cell_of(s.position)
-	if world.ground_at(c.x, c.y) == Data.G_FOREST and float(s.reveal_t) <= 0.0:
+	var tground2: int = world.ground_at(c.x, c.y)
+	if (tground2 == Data.G_FOREST or tground2 == Data.G_FOREST_DENSE) and float(s.reveal_t) <= 0.0:
 		concealed = true
 	if not concealed:
 		return true
@@ -1009,7 +1072,7 @@ func soldier_visible_to(s, observer_team: int) -> bool:
 		if e.role == "air":
 			if e.kind == "recon" and d <= Data.DRONE_FOREST_DETECT:
 				return true
-		elif d <= Data.FOREST_SNEAK_SEE:
+		elif d <= forest_see_radius(e, tground2):
 			return true
 	return false
 
@@ -1095,6 +1158,8 @@ func _supply_tick(dt: float) -> void:
 		var inc_mul: float = 1.0
 		if tech != null:
 			inc_mul += tech.mod(int(b.team), "income_all")
+		if b.state == "damaged":
+			inc_mul *= 0.6
 		for k in inc.keys():
 			pool[k] = minf(Data.CAP, float(pool.get(k, 0.0)) + float(inc[k]) * inc_mul * dt)
 	# sources refill from their team pool
@@ -1569,6 +1634,10 @@ func explode(pos: Vector2, radius: float, dmg: float, ap: float, team: int, excl
 		for k in 2:
 			var ang: float = _rng.randf_range(0.0, TAU)
 			world.add_scorch_at(pos + Vector2.from_angle(ang) * _rng.randf_range(8.0, radius * 0.8))
+	if terrain != null and radius >= 34.0 and dmg >= 24.0:
+		terrain.ignite(pos, radius * 0.45)
+		if radius >= 50.0:
+			terrain.apply_crater(pos, radius * 0.22)
 	# camera shake if visible on screen
 	var half: Vector2 = get_viewport_rect().size * 0.5 / cam_zoom
 	if _fx_vis(pos) and absf(pos.x - cam_target.x) < half.x + 40.0 and absf(pos.y - cam_target.y) < half.y + 40.0:

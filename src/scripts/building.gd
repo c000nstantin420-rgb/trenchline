@@ -30,6 +30,7 @@ var garrison: Array = []
 
 var sprite: Sprite2D = null
 var alive: bool = true
+var state: String = "intact"   # intact | damaged (<60% hp) | ruined
 
 
 func setup(w) -> void:
@@ -39,6 +40,7 @@ func setup(w) -> void:
 	h = int(def["h"])
 	max_hp = float(def["hp"])
 	hp = max_hp
+	state = "intact"
 	cap_fuel = float(def.get("fuel_cap", 0.0))
 	cap_ammo = float(def.get("ammo_cap", 0.0))
 	source = bool(def.get("source", false))
@@ -94,6 +96,8 @@ func take_damage(dmg: float, game) -> void:
 	if not alive:
 		return
 	hp -= dmg
+	if alive and hp < max_hp * 0.6:
+		state = "damaged"
 	queue_redraw()
 	# damage leaks into the garrison
 	if dmg > 1.0 and garrison.size() > 0:
@@ -103,6 +107,7 @@ func take_damage(dmg: float, game) -> void:
 	if hp <= 0.0:
 		hp = 0.0
 		alive = false
+		state = "ruined"
 		game.on_building_destroyed(self)
 
 

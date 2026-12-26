@@ -30,17 +30,17 @@ const TECHS := {
 		"effects": {"unlock": 1.0},
 	},
 	"fiber_drone": {
-		"name": "Fibre-Optic Drones", "desc": "Jam-immune fibre drones (counter to signal jamming; active in Wave 3).",
+		"name": "Fibre-Optic Drones", "desc": "Jam-immune fibre drones (active Wave 3).",
 		"cost": {"research": 90.0}, "time": 45.0, "prereq": ["signal_jam"],
 		"effects": {"unlock": 1.0},
 	},
 	"fiber_jam": {
-		"name": "Fibre Interception", "desc": "Counter to fibre drones: cut/intercept fibre links (active in Wave 3).",
+		"name": "Fibre Interception", "desc": "Cut enemy fibre links (active Wave 3).",
 		"cost": {"research": 110.0}, "time": 50.0, "prereq": ["fiber_drone"],
 		"effects": {"unlock": 1.0},
 	},
 	"agents": {
-		"name": "Field Agents", "desc": "Unlocks the intelligence agency: recruit spies (active in Wave 5).",
+		"name": "Field Agents", "desc": "Unlocks spies/agency (active Wave 5).",
 		"cost": {"research": 45.0, "cash": 80.0}, "time": 25.0, "prereq": [],
 		"effects": {"unlock": 1.0},
 	},

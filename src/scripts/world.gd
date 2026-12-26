@@ -16,6 +16,8 @@ var ground: PackedByteArray = PackedByteArray()
 var elev: PackedByteArray = PackedByteArray()
 var strct: PackedByteArray = PackedByteArray()
 var scorch: PackedByteArray = PackedByteArray()
+var burn: PackedByteArray = PackedByteArray()   # 0 none, 1 burning, 2 burned
+var crater: PackedByteArray = PackedByteArray() # 0..255 crater depth mark
 var solid: PackedByteArray = PackedByteArray()
 var bi: PackedInt32Array = PackedInt32Array()
 var buildings: Array = []
@@ -39,7 +41,7 @@ var _rng := RandomNumberGenerator.new()
 var _built := false
 var dirty_cells: Array = []
 
-const G_TILE := ["grass", "field", "forest", "town", "road", "water", "mud"]
+const G_TILE := ["grass", "field", "forest", "town", "road", "water", "mud", "forest"]
 
 
 func _init() -> void:
@@ -55,12 +57,16 @@ func _apply_dims() -> void:
 		elev.resize(N)
 		strct.resize(N)
 		scorch.resize(N)
+		burn.resize(N)
+		crater.resize(N)
 		solid.resize(N)
 		bi.resize(N)
 		ground.fill(0)
 		elev.fill(0)
 		strct.fill(Data.S_NONE)
 		scorch.fill(0)
+		burn.fill(0)
+		crater.fill(0)
 		solid.fill(0)
 		bi.fill(0)
 	if astar.region.size != Vector2i(MAPW, MAPH):
@@ -242,7 +248,7 @@ func los(a: Vector2i, b: Vector2i) -> bool:
 			if not in_bounds(x0, y0):
 				return false
 			var i: int = y0 * MAPW + x0
-			if ground[i] == Data.G_FOREST:
+			if ground[i] == Data.G_FOREST or ground[i] == Data.G_FOREST_DENSE:
 				return false
 			if bi[i] != 0:
 				return false
@@ -283,7 +289,7 @@ func _sync_cell(cx: int, cy: int) -> void:
 	astar.set_point_solid(cell, is_solid)
 	if not is_solid:
 		astar.set_point_weight_scale(cell, astar_weight(cx, cy))
-	var veh_solid: bool = is_solid or ground[i] == Data.G_FOREST
+	var veh_solid: bool = is_solid or ground[i] == Data.G_FOREST or ground[i] == Data.G_FOREST_DENSE
 	astar_veh.set_point_solid(cell, veh_solid)
 	if not veh_solid:
 		astar_veh.set_point_weight_scale(cell, astar_weight(cx, cy))
@@ -298,8 +304,10 @@ func _sync_all() -> void:
 func cell_blocks(cell: Vector2i, for_veh: bool) -> bool:
 	if is_solid_cell(cell):
 		return true
-	if for_veh and ground[cell.y * MAPW + cell.x] == Data.G_FOREST:
-		return true
+	if for_veh:
+		var gv: int = ground[cell.y * MAPW + cell.x]
+		if gv == Data.G_FOREST or gv == Data.G_FOREST_DENSE:
+			return true
 	return false
 
 
@@ -597,7 +605,7 @@ func paint() -> void:
 		for cx in MAPW:
 			var i: int = cy * MAPW + cx
 			var name: String = G_TILE[ground[i]]
-			if elev[i] != 0 and (ground[i] == Data.G_GRASS or ground[i] == Data.G_FIELD or ground[i] == Data.G_FOREST or ground[i] == Data.G_MUD):
+			if elev[i] != 0 and (ground[i] == Data.G_GRASS or ground[i] == Data.G_FIELD or ground[i] == Data.G_FOREST or ground[i] == Data.G_FOREST_DENSE or ground[i] == Data.G_MUD):
 				name = "hill"
 			var v: int = _variant(cx, cy, name, int(Art.VARIANTS[name]))
 			base_layer.set_cell(Vector2i(cx, cy), 0, Art.atlas_coords(int(Art.ATLAS[name]) + v))
@@ -724,6 +732,8 @@ func generate(map_id_: String = "valley", map_seed_: int = 0) -> void:
 	elev.fill(0)
 	strct.fill(Data.S_NONE)
 	scorch.fill(0)
+	burn.fill(0)
+	crater.fill(0)
 	bi.fill(0)
 	bridge_hp.clear()
 	bridge_sites.clear()
@@ -764,6 +774,18 @@ func generate(map_id_: String = "valley", map_seed_: int = 0) -> void:
 		if absf(float(fx) - (float(_sx(92.0)) + k * 9.0 * sin(float(fy) / k * 0.07))) < 11.0 * k:
 			continue
 		_blob(fx, fy, _rng.randi_range(_sc(3), _sc(8)), Data.G_FOREST)
+
+	# dense forest patches (Giant): impassable for vehicles until burned
+	for i in int(cnt.get("dense", 0)):
+		var dx0: int = _rng.randi_range(8, MAPW - 8)
+		var dy0: int = _rng.randi_range(8, MAPH - 8)
+		var bad2: bool = _dist(dx0, dy0, _sx(12), _sy(142)) < _sc(14) or _dist(dx0, dy0, _sx(180), _sy(28)) < _sc(14)
+		for ts in town_spots:
+			if _dist(dx0, dy0, _sx(float(ts[0])), _sy(float(ts[1]))) < _sc(float(ts[2])) + 2:
+				bad2 = true
+		if bad2:
+			continue
+		_blob(dx0, dy0, _rng.randi_range(2, maxi(2, _sc(4))), Data.G_FOREST_DENSE)
 
 	# three towns
 	_blob(_sx(118), _sy(100), _sc(22) if map_id == "city" else _sc(16), Data.G_TOWN)
@@ -818,7 +840,7 @@ func generate(map_id_: String = "valley", map_seed_: int = 0) -> void:
 				if in_bounds(c.x + dx, c.y + dy):
 					var i3: int = idx(c.x + dx, c.y + dy)
 					elev[i3] = 0
-					if absi(dx) + absi(dy) <= 1 and ground[i3] == Data.G_FOREST:
+					if absi(dx) + absi(dy) <= 1 and (ground[i3] == Data.G_FOREST or ground[i3] == Data.G_FOREST_DENSE):
 						ground[i3] = Data.G_GRASS
 
 	_sync_all()

@@ -53,6 +53,11 @@ func clear_units() -> void:
 	game.smokes.clear()
 	game.pings.clear()
 	game.killfeed.clear()
+	if game.terrain != null:
+		game.terrain.fire_t.clear()
+		game.terrain.gas_clouds.clear()
+		game.terrain._spread_acc = 0.0
+		game.terrain._dmg_acc = 0.0
 
 
 	for zz in game.world.zones:

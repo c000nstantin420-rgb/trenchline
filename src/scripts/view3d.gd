@@ -13,7 +13,7 @@ const PITCH_DEG := -50.0
 const FOV := 40.0
 const SHADOWS := true
 
-const G_TILE := ["grass", "field", "forest", "town", "road", "water", "mud"]
+const G_TILE := ["grass", "field", "forest", "town", "road", "water", "mud", "forest"]
 
 var game = null
 var cam: Camera3D
@@ -27,6 +27,11 @@ var _trees2: MultiMeshInstance3D
 var _soldier_buckets: Dictionary = {}
 var _soldier_prev: Dictionary = {}
 var _smoke_acc: float = 0.0
+var _dyn_ver: int = -1
+var _dyn_mm: MultiMeshInstance3D = null
+var _vege_lookup: Dictionary = {}
+var _vege_mms: Array = []
+var _hidden_vege: Dictionary = {}
 var fog_img: Image
 var fog_tex: ImageTexture
 var _fog_ver: int = -1
@@ -240,7 +245,7 @@ func _bake_ground() -> void:
 	var pal: Array = [
 		Color(0.245, 0.315, 0.195), Color(0.42, 0.36, 0.215), Color(0.115, 0.175, 0.10),
 		Color(0.345, 0.325, 0.29), Color(0.27, 0.265, 0.25), Color(0.065, 0.165, 0.255),
-		Color(0.25, 0.205, 0.145),
+		Color(0.25, 0.205, 0.145), Color(0.075, 0.125, 0.07),
 	]
 	var water_i: int = Data.G_WATER
 	var road_i: int = Data.G_ROAD
@@ -248,6 +253,7 @@ func _bake_ground() -> void:
 	var town_i: int = Data.G_TOWN
 	var mud_i: int = Data.G_MUD
 	var forest_i: int = Data.G_FOREST
+	var forest_dense_i: int = Data.G_FOREST_DENSE
 	var ground: PackedByteArray = w.ground
 	var elev: PackedByteArray = w.elev
 	var road_ax := PackedByteArray()
@@ -327,8 +333,8 @@ func _bake_ground() -> void:
 				c = c * 0.98
 			elif g == mud_i:
 				c = c * (0.84 + 0.30 * hv) + Color(0.05, 0.04, 0.03) * (0.5 + 0.5 * sin(vv * 9.0 + float(cy)))
-			elif g == forest_i:
-				c = c * (0.82 + 0.34 * hv)
+			elif g == forest_i or g == forest_dense_i:
+				c = c * ((0.82 if g == forest_i else 0.66) + 0.34 * hv)
 			else:
 				c = c * (0.92 + 0.16 * hv)
 				if elev[ci] > 0:
@@ -640,13 +646,15 @@ func _rock_mesh() -> ArrayMesh:
 	return st.commit()
 
 
-func _mm_pines(cells: Array, mesh: ArrayMesh) -> MultiMesh:
+func _mm_pines(cells: Array, mesh: ArrayMesh, bucket: int = -1) -> MultiMesh:
 	var mm := MultiMesh.new()
 	mm.transform_format = MultiMesh.TRANSFORM_3D
 	mm.mesh = mesh
 	mm.instance_count = cells.size()
 	for k in cells.size():
 		var c: Vector2i = cells[k]
+		if bucket >= 0:
+			_vege_lookup[c.y * int(Data.MAPW) + c.x] = bucket * 1000000 + k
 		var jx: float = float((c.x * 13 + c.y * 7) % 10) * 0.03 - 0.15
 		var jz: float = float((c.x * 7 + c.y * 11) % 10) * 0.03 - 0.15
 		var sc: float = 0.72 + float((c.x * 3 + c.y * 5) % 5) * 0.11
@@ -656,13 +664,15 @@ func _mm_pines(cells: Array, mesh: ArrayMesh) -> MultiMesh:
 	return mm
 
 
-func _mm_static(cells: Array, mesh: ArrayMesh, hash_a: int, hash_b: int, scale_base: float, lift: float) -> MultiMeshInstance3D:
+func _mm_static(cells: Array, mesh: ArrayMesh, hash_a: int, hash_b: int, scale_base: float, lift: float, bucket: int = -1) -> MultiMeshInstance3D:
 	var m := MultiMesh.new()
 	m.transform_format = MultiMesh.TRANSFORM_3D
 	m.mesh = mesh
 	m.instance_count = cells.size()
 	for k in cells.size():
 		var c: Vector2i = cells[k]
+		if bucket >= 0:
+			_vege_lookup[c.y * int(Data.MAPW) + c.x] = bucket * 1000000 + k
 		var ox: float = float((c.x * 7 + c.y * 3) % 8) * 0.05 - 0.2
 		var oz: float = float((c.y * 5 + c.x * 3) % 8) * 0.05 - 0.2
 		var sc: float = scale_base + float((c.x * hash_a + c.y * hash_b) % 5) * 0.14
@@ -683,6 +693,9 @@ func _build_trees() -> void:
 	var w = game.world
 	# keep vegetation density per area constant on larger maps (fewer instances per forest tile)
 	var vf: float = clampf(65536.0 / float(Data.MAPW * Data.MAPH), 26.0 / 100.0, 1.0)
+	_vege_lookup.clear()
+	_hidden_vege.clear()
+	_vege_mms.clear()
 	var keep_a: Array = []
 	var keep_b: Array = []
 	var bushes: Array = []
@@ -690,15 +703,18 @@ func _build_trees() -> void:
 	for y in range(1, Data.MAPH - 1):
 		for x in range(1, Data.MAPW - 1):
 			var i: int = y * Data.MAPW + x
-			if w.ground[i] == Data.G_FOREST and w.strct[i] == 0 and w.bi[i] == 0:
-				if float(((x * 73856093) ^ (y * 19349663)) % 100) < 55.0 * vf:
+			var gi: int = int(w.ground[i])
+			if (gi == Data.G_FOREST or gi == Data.G_FOREST_DENSE) and w.strct[i] == 0 and w.bi[i] == 0:
+				var dens: float = 95.0 if gi == Data.G_FOREST_DENSE else 55.0
+				if float(((x * 73856093) ^ (y * 19349663)) % 100) < dens * vf:
 					if (x * 13 + y * 29) % 2 == 0:
 						keep_a.append(Vector2i(x, y))
 					else:
 						keep_b.append(Vector2i(x, y))
-				if float((x * 911 + y * 337) % 100) < 42.0 * vf:
+				var bdens: float = 70.0 if gi == Data.G_FOREST_DENSE else 42.0
+				if float((x * 911 + y * 337) % 100) < bdens * vf:
 					bushes.append(Vector2i(x, y))
-			elif w.ground[i] != Data.G_WATER and w.strct[i] == 0 and w.bi[i] == 0:
+			elif gi != Data.G_WATER and w.strct[i] == 0 and w.bi[i] == 0:
 				if float((x * 577 + y * 811) % 997) < 60.0 * vf:
 					var h00: float = corner_h(x, y)
 					var h10: float = corner_h(x + 1, y)
@@ -708,17 +724,86 @@ func _build_trees() -> void:
 					if sp >= 0.38 or (w.elev[i] >= 3 and (x + y) % 3 == 0):
 						rocks.append(Vector2i(x, y))
 	_trees = MultiMeshInstance3D.new()
-	_trees.multimesh = _mm_pines(keep_a, _pine_mesh(0.85))
+	_trees.multimesh = _mm_pines(keep_a, _pine_mesh(0.85), 0)
 	_trees.material_override = trees_mat
 	_trees.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(_trees)
 	_trees2 = MultiMeshInstance3D.new()
-	_trees2.multimesh = _mm_pines(keep_b, _pine_mesh(1.12))
+	_trees2.multimesh = _mm_pines(keep_b, _pine_mesh(1.12), 1)
 	_trees2.material_override = trees_mat
 	_trees2.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(_trees2)
-	_mm_static(bushes, _bush_mesh(), 7, 3, 0.85, -0.02)
-	_mm_static(rocks, _rock_mesh(), 3, 11, 0.85, -0.05)
+	_vege_mms = [_trees.multimesh, _trees2.multimesh]
+	var bmi: MultiMeshInstance3D = _mm_static(bushes, _bush_mesh(), 7, 3, 0.85, -0.02, 2)
+	_vege_mms.append(bmi.multimesh)
+	var rmi: MultiMeshInstance3D = _mm_static(rocks, _rock_mesh(), 3, 11, 0.85, -0.05, 3)
+	_vege_mms.append(rmi.multimesh)
+
+
+func _sync_dynamic() -> void:
+	if game == null or game.terrain == null:
+		return
+	var tr = game.terrain
+	if not tr.cleared_vege.is_empty():
+		while not tr.cleared_vege.is_empty():
+			var c: Vector2i = tr.cleared_vege.pop_front()
+			var ci: int = c.y * int(Data.MAPW) + c.x
+			if _vege_lookup.has(ci) and not _hidden_vege.has(ci):
+				_hidden_vege[ci] = true
+				var packed: int = int(_vege_lookup[ci])
+				var bucket: int = int(packed / 1000000)
+				var k: int = packed % 1000000
+				if bucket < _vege_mms.size():
+					var mm: MultiMesh = _vege_mms[bucket]
+					if mm != null and k < mm.instance_count:
+						mm.set_instance_transform(k, Transform3D(Basis.IDENTITY.scaled(Vector3(0.0001, 0.0001, 0.0001)), Vector3(0.0, -50.0, 0.0)))
+	if int(tr.dyn_ver) != _dyn_ver:
+		_dyn_ver = int(tr.dyn_ver)
+		_rebuild_dyn(tr)
+
+
+func _rebuild_dyn(tr) -> void:
+	if _dyn_mm == null:
+		_dyn_mm = MultiMeshInstance3D.new()
+		var pm := PlaneMesh.new()
+		pm.size = Vector2(1.0, 1.0)
+		var mat := StandardMaterial3D.new()
+		mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		mat.vertex_color_use_as_albedo = true
+		mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+		_dyn_mm.material_override = mat
+		_dyn_mm.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		var mm0 := MultiMesh.new()
+		mm0.transform_format = MultiMesh.TRANSFORM_3D
+		mm0.use_colors = true
+		mm0.mesh = pm
+		mm0.instance_count = 0
+		_dyn_mm.multimesh = mm0
+		add_child(_dyn_mm)
+	var seen: Array = []
+	for idx in tr.dyn_cells.keys():
+		var cx: int = int(idx) % int(Data.MAPW)
+		var cy: int = int(idx) / int(Data.MAPW)
+		if game.fog != null and not game.fog.explored_at(0, Vector2i(cx, cy)):
+			continue
+		seen.append(int(idx))
+	var mm: MultiMesh = _dyn_mm.multimesh
+	mm.instance_count = seen.size()
+	for k in seen.size():
+		var idx2: int = seen[k]
+		var cx2: int = idx2 % int(Data.MAPW)
+		var cy2: int = idx2 / int(Data.MAPW)
+		var wy: float = ground_y(Vector2((float(cx2) + 0.5) * 32.0, (float(cy2) + 0.5) * 32.0)) + 0.075 + 0.012 * float((cx2 * 7 + cy2 * 3) % 3)
+		mm.set_instance_transform(k, Transform3D(Basis.IDENTITY.scaled(Vector3(0.99, 1.0, 0.99)), Vector3(float(cx2) + 0.5, wy, float(cy2) + 0.5)))
+		var col: Color
+		if tr.fire_t.has(idx2):
+			col = Color(1.0, 0.52, 0.12, 0.62)
+		elif tr.crater_marks.has(idx2):
+			col = Color(0.10, 0.095, 0.085, 0.60)
+		else:
+			col = Color(0.075, 0.065, 0.05, 0.62)
+		mm.set_instance_color(k, col)
 
 
 func _update_dirty() -> void:
@@ -761,6 +846,7 @@ func _update_fog() -> void:
 # ============================================================ camera / projection
 
 var _last_tick: int = -1
+var _last_dyn_tick: int = -1
 var _chunk_t: float = 0.0
 var _built_w: int = 0
 var _built_h: int = 0
@@ -818,6 +904,9 @@ func _process(delta: float) -> void:
 		_sync_units()
 		_sync_soldiers()
 		_sync_zones()
+		if game.sim_ticks != _last_dyn_tick or _dyn_ver < 0:
+			_last_dyn_tick = game.sim_ticks
+			_sync_dynamic()
 	_smoke_acc += delta
 	if _smoke_acc >= 0.4:
 		_smoke_acc = 0.0
@@ -834,6 +923,19 @@ func _process(delta: float) -> void:
 						game.fx.smoke(b.position + Vector2(float(b.w) * 7.0, -float(b.h) * 6.0), 1.6, 9.0, Color(0.14, 0.14, 0.15, 0.5))
 						if b.hp < b.max_hp * 0.30:
 							game.fx.smoke(b.position + Vector2(float(b.w) * 4.0, -float(b.h) * 3.0), 0.9, 6.0, Color(1.0, 0.52, 0.14, 0.6))
+			if game.terrain != null and not game.terrain.fire_t.is_empty():
+				var fn: int = 0
+				for fi in game.terrain.fire_t.keys():
+					if fn >= 14:
+						break
+					var fx2: int = int(fi) % int(Data.MAPW)
+					var fy2: int = int(fi) / int(Data.MAPW)
+					if not game.fog.explored_at(0, Vector2i(fx2, fy2)):
+						continue
+					fn += 1
+					var fpos: Vector2 = Vector2((float(fx2) + 0.5) * 32.0, (float(fy2) + 0.5) * 32.0)
+					game.fx.smoke(fpos + Vector2(2.0, -2.0), 1.1, 4.5, Color(1.0, 0.55, 0.16, 0.42))
+					game.fx.smoke(fpos + Vector2(-3.0, -6.0), 1.4, 6.0, Color(0.16, 0.15, 0.15, 0.38))
 
 
 func apply_gfx(q: int) -> void:

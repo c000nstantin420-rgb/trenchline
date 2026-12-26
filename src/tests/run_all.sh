@@ -18,6 +18,7 @@ run_suite selftest.gd
 run_suite test_mapdefs.gd
 run_suite test_bus.gd
 run_suite test_tech.gd
+run_suite test_terrain.gd
 run_suite mapcheck.gd
 run_suite mapcheck_giant.gd
 run_suite duel_matrix.gd

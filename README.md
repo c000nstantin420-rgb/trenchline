@@ -288,7 +288,40 @@ hills, towns, bridges, drones and a logistics-hungry OPFOR commander.
   75/45/26 s. Waves pick the nearest unowned zone (enemy-held & key zones weighted up) and bring
   organic artillery into firing range as before.
 
-### Controls & HUD (touch-first iPad)
+### v0.9.4 — touch camera rework (feedback), combat TTK, measured idle KPI
+
+### Touch camera: no more twist-vs-pan ambiguity
+- **Two-finger gestures are pan + pinch only** — rotation was removed from the gesture. The old
+  twist-vs-pan distinction was uncontrollable on a real iPad (and its yaw sign was inverted).
+  `game._unhandled_input` ScreenDrag now only pans (centroid delta) and zooms (distance ratio).
+- **Rotation = `<` `>` buttons above the minimap (or Q/E keys)**: `<` = `rotate_camera(-45°)`
+  turns the view left/counter-clockwise, `>` = `+45°` right; previous mapping was swapped.
+- `selftest P1` (6 asserts): two-finger drags change zoom but **never** yaw; `-45°` gives negative
+  yaw; `+45°` returns; suite **226/226**. `webtest_ipad.py` final live run: OVERALL PASS —
+  `ROTATE-LEFT PASS yaw 0.00 -> -0.79 (must go negative)`, `ROTATE-RIGHT PASS -0.79 -> 0.00`,
+  `PLAY PASS units=17`, `SELECT sel=8`, `ATTACK-MODE PASS mode=attack_move`, JS_ERRORS [].
+
+### Combat TTK (duel targets met)
+- Root cause of slow/dumb fights: `unit.weapons` is empty for squads, so `_reach_against` returned
+  0 and attack-moving infantry ran **into melee** and milled around. Squads now close to an
+  effective distance: min comp weapon range × 0.65 (sniper/at: max × 0.8).
+- Soldier HP 70→56, Rifle dmg 6→7, SAW 4.6→5.2, bullet falloff `1.45 − dist/range` floor 0.55.
+- `tests/duel_matrix.gd`: **rifle vs rifle 13.0 s** (target 10–14, was 33.4 s); tank vs rifle 2.0 s
+  (was a 60 s draw); AT vs tank 8.2 s; tank vs tank 11.5 s; IFV vs rifle 4.0 s — 5/5 resolved.
+- `CHUNK 64` (16 terrain chunks instead of 36): boot 13.5 s (was 14.1), draws 262 (density stays
+  the cost — Pi software GL steady 6.8 fps as before; real iPad fps unmeasured here).
+
+### Measured idle-player KPI (AFK, Valley, until defeat — `tests/probe_idle.gd -- <lvl> <max_s>`)
+- **Easy 6:24** (was 5:18 before v0.9.3: Easy vanguard had been grabbing the *key* town Aldenhof
+  for free — now it secures a non-key zone; first wave 150 s, interval 100 s, expand grace 120 s,
+  cap 1 zone until 240 s).
+- **Normal 6:06** (wave size capped at 10).
+- **Hard 3:52** (new: Hard peels one extra rifle squad to seize the neutral CENTER BRIDGE key zone
+  at ~35 s; wave size capped at 14). Ordering now Easy > Normal > Hard, all above the ≥6/4/2 min
+  targets.
+- `soak_matrix` / earlier 2-min baseline: no early VP blowouts.
+
+## Controls & HUD (touch-first iPad)
 - **Camera rotation**: Q/E keys, HUD `⟲ ⟳` buttons (touch), and **two-finger twist** on touch
   screens; `+ −` zoom buttons and pinch zoom; 2-finger pan unchanged. New `zoom`/`yaw` state in `__tl`.
 - **Order semantics**: right-click/tap ground always MOVES every unit (formation grid spread for

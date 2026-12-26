@@ -430,6 +430,55 @@ valley/river/city remain selectable in the menu (cycle MAP); missions keep their
   (building batching, shadows default, chunk hitch smoothing, sim LOD); active-fire fps dip when
   camera jumps (chunk streaming). Next: **Wave 3** comms/EW, Intel store, links/automation, tactic manager.
 
+## v2.0.0-alpha10 — Wave 3: comms/EW, IntelStore, links/automation, Tactical Manager
+
+- **Comms/EW** (`scripts/comms.gd`, `content/ew.gd`, module `comms`): radio nodes = HQ (2400 px),
+  depot 1000, techlab 1100, station 1300, units (air 1100 / inf 1000 / veh+arty 1200 / truck 950);
+  BFS net paths with per-edge jam checks; **jammer** unit (new, Support tab, 720 px bubble, needs
+  `signal_jam` tech, cost 70F+1M+$260, model with mast) blocks all radio edges through its bubble;
+  **DF**: jammed team gets a jittered jammer contact (conf 0.4 → 0.8 over ~6 s) + `jam_detected`
+  event + toast; killing the jammer emits `jam_ended` and restores the net. **Fibre** links ignore
+  normal jamming; enemy `fiber_jam` tech + jammer cuts fibre links.
+- **IntelStore** (`scripts/intel.gd`, module `intel`): scans visible enemies at 2 Hz via
+  `unit_visible_to`; contacts are **plain data only** (`id/kind/pos/t/conf/est/src`, TTL 12 s, no
+  enemy object refs); `strength_label` returns weak/equal/strong only at conf ≥ 0.6 else
+  "unconfirmed"; DF contacts from comms (`src: sigint`); alerts (`attack_detected`, `jam_detected`)
+  with 9 s cooldown; `tac_contacts(team)` is the only enemy source for UI.
+- **Links** (`scripts/links.gd`, module `links`): `spot_for` link → when spotter has an intel contact
+  in artillery range & comms link ok, issues a real `order_attack_ground` mission (throttled by
+  cooldown; auto `fiber` for drones with Fibre-Optic tech); jammer blocks the link & stops the
+  link-issued mission; route links drive manual waypoint patrols; `auto_links` creates spotter→arty
+  links for recon drones, `auto_drone_route` creates 3-zone patrol routes; **counter-battery**:
+  `_update_arty` calls `links.on_arty_impact(target_team, aim, shell.from)` → own howitzer fires
+  back at the enemy origin (8 s cooldown, range check).
+- **Automation** (`scripts/automation.gd`): per-team policy `auto | ask | off` for `auto_spot_fire`,
+  `auto_counter_battery`, `auto_drone_route`, `auto_links`, `auto_reinforce` (default auto except
+  reinforce off); `ask` queues a pending decision and never blocks the sim; cycle in the TAC panel.
+- **Tactical Manager** (`scripts/tacview.gd`, HUD `tac_panel`, **Tab**; ESC closes): fullscreen map
+  (minimap bitmap + zone circles/labels, own units, own links/routes/coverage rings, IntelStore
+  contacts solid ≥60 % / dashed DF with conf %, alert rings), tabs SITUATION / LINKS / RULES /
+  LOGISTICS / CITIES (RULES rows click to cycle policy auto→ask→off), right-hand ALERTS + LEGEND,
+  footer disclaimer; click map = jump camera. Help line now says `TAB tactics`.
+- **Hooks**: `game.queue_build` refuses units requiring an unresearched tech (`jammer` → Signal
+  Jamming); `_update_arty` impact → counter-battery; `__tl` adds `tac_open`, `contacts`, `alerts`,
+  `links`, `auto_fires`, `jam_events`; QA `?qa=1` commands `tac`, `spot`, `ew` for browser demos.
+- **Bug fixed during deploy**: alpha9 shipped the Tactical Manager with `world.map_px()` (method is
+  on `Data`) — `_draw` aborted after the map bitmap, so markers/alerts were missing. Fixed in
+  alpha10 (`Data.map_px()`), opaque backdrop, plus `draw_done` guard asserted in test_intel.
+- **Tests (11 suites, all green):** selftest 226, mapdefs 15, bus 7, tech 42, terrain 49,
+  **comms 22**, **intel 31** (incl. TAC _draw completes), **links 22**, mapcheck 150,
+  mapcheck_giant 120, duel 5/5 → **686 checks**.
+- **Live (alpha10, pck `00266a62…`):** BOOT 17.7 s, steady 12 fps, draws 269, JS_ERRORS [];
+  `TL_W3=1 webtest.py`: TAC open True (contacts 8, alerts 3) → **SPOT links 4, auto_fires 3,
+  kills0 1** (artillery auto-fired and destroyed an enemy in the real browser) → **EW jam_events 1**,
+  contacts 10, alerts 4; vision: TAC map shows zone circles, own dots, red contacts with
+  `INF · weak 90%`, ALERTS/LEGEND panel rendered; polish notes: clustered contact labels overlap,
+  long zone names truncate, duplicate alert lines show "-0s", faint HUD bleed-through.
+- **Still open:** Wave 1 food consumption; P0.3 perf leftovers (building batching, shadows default,
+  chunk hitch smoothing, sim LOD); AI EW/jammer use is minimal (tech-gated AI research only ships
+  jammer once researched); TAC polish (cluster labels, alert dedupe) → Wave 9. Next: **Wave 4**
+  people/injuries, deep logistics, medical/training.
+
 ## Controls & HUD (touch-first iPad)
 - **Camera rotation**: Q/E keys, HUD `⟲ ⟳` buttons (touch), and **two-finger twist** on touch
   screens; `+ −` zoom buttons and pinch zoom; 2-finger pan unchanged. New `zoom`/`yaw` state in `__tl`.

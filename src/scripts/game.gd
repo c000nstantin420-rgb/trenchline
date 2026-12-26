@@ -15,6 +15,8 @@ const PrisonersScript = preload("res://scripts/prisoners.gd")
 const AirScript = preload("res://scripts/air.gd")
 const Combat2Script = preload("res://scripts/combat2.gd")
 const SquadAIScript = preload("res://scripts/squad_ai.gd")
+const GiantScript = preload("res://scripts/giant.gd")
+const SaveScript = preload("res://scripts/save.gd")
 ## Game.gd — root controller: simulation, combat, logistics, camera, input.
 
 const Data = preload("res://scripts/data.gd")
@@ -139,6 +141,10 @@ var prisoners = null
 var air = null
 var combat2 = null
 var squad_ai = null
+var giant = null
+var save_sys = null
+var prestige: Array = [0.0, 0.0]
+var autosave_test: bool = false
 var _unit_near: Dictionary = {}
 var _lod_t: float = 0.0
 var mods: Dictionary = {}
@@ -644,7 +650,7 @@ func _web_status(delta: float) -> void:
 		return
 	_web_t = 0.5
 	var d: Dictionary = {
-		"v": "2.0.0-alpha14", "map": str(Data.MAP_ID), "mw": int(Data.MAPW), "mh": int(Data.MAPH), "state": state, "cash": int(pools[0].get("cash", 0.0)), "research": int(pools[0].get("research", 0.0)), "tech_open": bool(hud != null and hud.tech_open), "tac_open": bool(hud != null and hud.tac_open), "fires": int(terrain.stats()["fires"]) if terrain != null else 0, "scars": int(terrain.stats()["scars"]) if terrain != null else 0, "contacts": int(intel.contacts(0).size()) if intel != null else 0, "alerts": int(intel.alerts_for(0).size()) if intel != null else 0, "links": int(links.links.size()) if links != null else 0, "auto_fires": int(links.auto_fires) if links != null else 0, "jam_events": int(comms.jam_events) if comms != null else 0, "auto_routes": int(logistics.auto_routes) if logistics != null else 0, "cards": int(civilians.pending[0].size()) if civilians != null else 0, "sieges": int(civilians.stats()["sieges"]) if civilians != null else 0, "pows": int(prisoners.pows_held[0]) if prisoners != null else 0, "agents": int(agents.agents_of(0).size()) if agents != null else 0, "blackout": snappedf(float(infra.blackout[0]), 0.01) if infra != null else 0.0, "agency_open": bool(hud != null and hud.agency_open), "air_ops": int(air.ops.size()) if air != null else 0, "air_strikes": int(air.strikes_warned) if air != null else 0, "air_landed": int(air.landed_refueled) if air != null else 0, "air_transports": int(air.transports_done) if air != null else 0, "air_shotdown": int(air.shot_down) if air != null else 0, "room_clears": int(combat2.room_clears_done) if combat2 != null else 0, "floors_collapsed": int(combat2.floors_collapsed) if combat2 != null else 0, "t": snappedf(time_s, 0.1), "units": units.size(),
+		"v": "2.0.0", "map": str(Data.MAP_ID), "mw": int(Data.MAPW), "mh": int(Data.MAPH), "state": state, "cash": int(pools[0].get("cash", 0.0)), "research": int(pools[0].get("research", 0.0)), "tech_open": bool(hud != null and hud.tech_open), "tac_open": bool(hud != null and hud.tac_open), "fires": int(terrain.stats()["fires"]) if terrain != null else 0, "scars": int(terrain.stats()["scars"]) if terrain != null else 0, "contacts": int(intel.contacts(0).size()) if intel != null else 0, "alerts": int(intel.alerts_for(0).size()) if intel != null else 0, "links": int(links.links.size()) if links != null else 0, "auto_fires": int(links.auto_fires) if links != null else 0, "jam_events": int(comms.jam_events) if comms != null else 0, "auto_routes": int(logistics.auto_routes) if logistics != null else 0, "cards": int(civilians.pending[0].size()) if civilians != null else 0, "sieges": int(civilians.stats()["sieges"]) if civilians != null else 0, "pows": int(prisoners.pows_held[0]) if prisoners != null else 0, "agents": int(agents.agents_of(0).size()) if agents != null else 0, "blackout": snappedf(float(infra.blackout[0]), 0.01) if infra != null else 0.0, "agency_open": bool(hud != null and hud.agency_open), "air_ops": int(air.ops.size()) if air != null else 0, "air_strikes": int(air.strikes_warned) if air != null else 0, "air_landed": int(air.landed_refueled) if air != null else 0, "air_transports": int(air.transports_done) if air != null else 0, "air_shotdown": int(air.shot_down) if air != null else 0, "room_clears": int(combat2.room_clears_done) if combat2 != null else 0, "floors_collapsed": int(combat2.floors_collapsed) if combat2 != null else 0, "t": snappedf(time_s, 0.1), "units": units.size(), "mission": (mission if state == "play" else str(Data.MODE)), "save": bool(save_sys != null and save_sys.has_save()), "giant": {"quiet": bool(giant != null and giant.quiet), "quiet_time": float(giant.quiet_time) if giant != null else 0.0, "escalation": int(giant.escalation) if giant != null else 0, "light_waves": int(giant.light_waves) if giant != null else 0, "power_attacks": int(giant.power_attacks) if giant != null else 0, "arms0": int(giant.army_counts[0]) if giant != null else 0, "arms1": int(giant.army_counts[1]) if giant != null else 0, "auto_routes": int(logistics.auto_routes) if logistics != null else 0, "caps0": int(giant.capitals_held(0)) if giant != null and giant.active else 0},
 		"fps": int(Engine.get_frames_per_second()), "winner": winner,
 		"vp0": snappedf(float(vp[0]), 0.1), "vp1": snappedf(float(vp[1]), 0.1),
 		"kills0": int(stats.get("kills", [0, 0])[0]), "yaw": cam_yaw, "zoom": cam_zoom, "mode": mode, "sel": sel.size(), "end_reason": end_reason, "vp": [float(vp[0]), float(vp[1])], "zones": _zones_summary(), "tut": tutorial_index(), "prog0": [float(world.zones[0]["prog"]), int(world.zones[0]["prog_team"])] if world.zones.size() > 0 else [], "pools": [int(pools[0]["fuel"]), int(pools[0]["ammo"])],
@@ -709,6 +715,8 @@ func _ready() -> void:
 	ai = AiScript.new()
 	ai.setup(self, Data.OPFOR)
 	_register_mods()
+	save_sys = SaveScript.new()
+	save_sys.setup(self)
 
 	get_viewport().scaling_3d_scale = clampf(float(Data.RES_SCALE), 0.5, 1.0)
 	hud = HudScript.new()
@@ -758,6 +766,8 @@ func _register_mods() -> void:
 	register_mod("combat2", combat2)
 	squad_ai = SquadAIScript.new()
 	register_mod("squad_ai", squad_ai)
+	giant = GiantScript.new()
+	register_mod("giant", giant)
 
 
 func register_mod(mname: String, m) -> void:
@@ -848,6 +858,9 @@ func start_game() -> void:
 		combat2.reset()
 	if squad_ai != null:
 		squad_ai.reset()
+	if giant != null:
+		giant.reset()
+	prestige = [0.0, 0.0]
 	_unit_near.clear()
 	_lod_t = 0.0
 	for t0 in 2:
@@ -864,6 +877,25 @@ func start_game() -> void:
 		prod_timer[t] = 0.0
 	var nato_hq = hq_of(Data.NATO)
 	var op_hq = hq_of(Data.OPFOR)
+	var pending_txt: String = str(Data.PENDING_SAVE)
+	Data.PENDING_SAVE = ""
+	if pending_txt != "" and save_sys != null:
+		if save_sys.restore(pending_txt):
+			if nato_hq != null:
+				cam_target = nato_hq.position
+			audio.start_music()
+			notify("Save loaded — %s continues" % (("Giant Front" if mission == "giant" else str(mission))), Color(0.65, 0.95, 0.75))
+			return
+	if mission == "giant":
+		_apply_scenario(nato_hq, op_hq)
+		if nato_hq != null:
+			cam_target = nato_hq.position
+		if giant != null:
+			giant.start_giant(nato_hq, op_hq)
+		fog.compute(self)
+		audio.start_music()
+		notify(_scenario_banner(), Color(0.55, 0.9, 1.0))
+		return
 	if nato_hq != null:
 		_spawn_start(Data.NATO, nato_hq)
 		cam_target = nato_hq.position
@@ -901,6 +933,8 @@ func _spawn_start(team: int, hq) -> void:
 
 func _scenario_banner() -> String:
 	match mission:
+		"giant":
+			return "GIANT FRONT — quiet phase 120 s; hold the line, build up, then survive the escalation"
 		"mission_river":
 			return "CROSSING — bridges are few: take 45 victory points or storm the OPFOR HQ"
 		"mission_town":
@@ -912,6 +946,8 @@ func _scenario_banner() -> String:
 
 func _apply_scenario(nato_hq, op_hq) -> void:
 	match mission:
+		"giant":
+			vp_win_value = 100.0
 		"mission_river":
 			vp_win_value = 45.0
 		"mission_town":
@@ -987,6 +1023,27 @@ func _save_settings() -> void:
 	cf.set_value("game", "res", float(Data.RES_SCALE))
 	cf.set_value("audio", "muted", bool(audio != null and audio.muted))
 	cf.save("user://settings.cfg")
+
+
+func load_last_save() -> bool:
+	if save_sys == null or not save_sys.has_save():
+		return false
+	var d: Dictionary = save_sys.read_file()
+	if d.is_empty():
+		return false
+	Data.MAP_ID = str(d.get("map", Data.MAP_ID))
+	Data.set_map(Data.MAP_ID)
+	Data.MAP_SEED = int(d.get("seed", Data.MAP_SEED))
+	Data.MODE = str(d.get("mode", "giant"))
+	Data.AI_LEVEL = clampi(int(d.get("ai_level", Data.AI_LEVEL)), 0, 2)
+	Data.CAP_SET = clampi(int(d.get("cap_set", Data.CAP_SET)), 20, 120)
+	Data.PENDING_SAVE = JSON.stringify(d)
+	if Data.MAP_ID != _boot_map or Data.MAP_SEED != _boot_seed:
+		_save_settings()
+		restart()
+	else:
+		start_game()
+	return true
 
 
 func deploy_pressed() -> void:
@@ -1436,9 +1493,10 @@ func _vp_step(dt: float) -> void:
 		if ow >= 0:
 			var rate: float = Data.ZONE_KEY_VP_RATE if bool(z["key"]) else Data.ZONE_VP_RATE
 			vp[ow] = minf(vp_win_value, float(vp[ow]) + rate * dt)
-	if float(vp[0]) >= vp_win_value and winner < 0:
+	var giant_hold: bool = mission == "giant" and giant != null and giant.active
+	if float(vp[0]) >= vp_win_value and winner < 0 and not giant_hold:
 		end_game(0, "Reached %d victory points by holding zones" % int(vp_win_value))
-	elif float(vp[1]) >= vp_win_value and winner < 0:
+	elif float(vp[1]) >= vp_win_value and winner < 0 and not giant_hold:
 		end_game(1, "OPFOR reached %d victory points by holding zones" % int(vp_win_value))
 
 

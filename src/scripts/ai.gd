@@ -36,6 +36,7 @@ var _cb_t: float = 0.0
 var _pontoon_t: float = 6.0
 var _mines_t: float = 24.0
 var _demine_t: float = 14.0
+var roe_choices: int = 0
 
 
 func setup(g, t: int) -> void:
@@ -83,6 +84,7 @@ func _think() -> void:
 	if own.size() < Data.unit_cap():
 		_do_production(own, hq)
 	_do_research(own, hq)
+	_do_strategy(own, hq)
 	_do_agents(own, hq)
 	_do_air(own, hq)
 	_do_squad_ai(own)
@@ -152,6 +154,8 @@ func _air_point() -> Vector2:
 
 
 func _do_air(own: Array, _hq) -> void:
+	if game.giant != null and game.giant.active and game.giant.quiet:
+		return
 	if game.air == null or game.time_s < _air_cd:
 		return
 	_air_cd = game.time_s + 20.0
@@ -224,6 +228,41 @@ func _do_agents(_own: Array, _hq) -> void:
 		game.agents.start_mission(team, "spy", idle, {})
 	elif game.civilians != null and game.civilians.cities.size() > 0:
 		game.agents.start_mission(team, "propaganda", idle, {"city": 0})
+
+
+## Wave 8: AI grand strategy — automation policies, tech/upgrade pressure, ROE doctrine by difficulty.
+func _do_strategy(_own: Array, _hq) -> void:
+	if game.automation != null:
+		for rid in ["auto_logistics", "auto_links", "auto_spot_fire", "auto_counter_battery", "auto_drone_route"]:
+			if game.automation.policy(team, str(rid)) != "auto":
+				game.automation.set_policy(team, str(rid), "auto")
+	if game.civilians == null:
+		return
+	var pend: Array = game.civilians.pending[team]
+	if pend.is_empty():
+		return
+	for card in pend.duplicate():
+		var opts: Array = card.get("options", [])
+		var ids: Array = []
+		for o in opts:
+			ids.append(str(o.get("id", "")))
+		var pick: String = pick_roe(ids)
+		if pick != "":
+			if game.civilians.choose_card(int(card.get("id", -1)), pick):
+				roe_choices += 1
+
+
+func pick_roe(option_ids: Array) -> String:
+	var lvl: int = _lvl()
+	var order: Array = ["evac", "precision", "wait", "blockade", "shell", "banned"]
+	if lvl == 1:
+		order = ["precision", "blockade", "wait", "evac", "shell", "banned"]
+	elif lvl >= 2:
+		order = ["shell", "banned", "blockade", "precision", "evac", "wait"]
+	for want in order:
+		if option_ids.has(str(want)):
+			return str(want)
+	return ""
 
 
 func _do_research(_own: Array, _hq) -> void:
@@ -802,6 +841,9 @@ func _do_counter_battery(own: Array) -> void:
 
 
 func _do_waves(own: Array, hq) -> void:
+	var gmode = game.giant if (game.giant != null and game.giant.active) else null
+	if gmode != null and gmode.quiet:
+		return
 	if not _wave_init:
 		_wave_init = true
 		_wave_t = [150.0, 58.0, 26.0][_lvl()]
@@ -823,6 +865,8 @@ func _do_waves(own: Array, hq) -> void:
 	if _wave_t > 0.0:
 		return
 	_wave_t = [100.0, 45.0, 26.0][_lvl()]
+	if gmode != null:
+		_wave_t = maxf(12.0, _wave_t / gmode.wave_scale())
 	var army: int = 0
 	for u in own:
 		if u.kind in ["rifle", "tank", "ifv", "at", "aa"] and u.garrison == null and not _raid_units.has(u) and not u.has_meta("vanguard"):
@@ -832,7 +876,8 @@ func _do_waves(own: Array, hq) -> void:
 	_stage_target = _pick_target(hq)
 	if _stage_target.is_empty():
 		return
-	_wave_size = mini(_wave_size + 2, int([6, 10, 14][_lvl()]))
+	var wcap: int = int([6, 10, 14][_lvl()]) + (int(gmode.escalation) * 2 if gmode != null else 0)
+	_wave_size = mini(_wave_size + 2, wcap)
 	_staging = true
 	_stage_t = [14.0, 10.0, 7.0][_lvl()]
 	var hq_pos: Vector2 = hq.position

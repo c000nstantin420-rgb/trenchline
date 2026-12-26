@@ -98,6 +98,15 @@ const POOL_START := [
 	{"fuel": 1400.0, "ammo": 1800.0, "men": 500.0, "cash": 550.0, "research": 0.0, "food": 450.0},
 	{"fuel": 1400.0, "ammo": 1800.0, "men": 500.0, "cash": 550.0, "research": 0.0, "food": 450.0},
 ]
+# --- Wave 8: Giant Front campaign tuning
+const GIANT_QUIET := 120.0
+const GIANT_ESC_STEP := 90.0
+const GIANT_POWER_FIRST := 150.0
+const GIANT_POWER_WARN := 25.0
+const GIANT_POWER_INTERVAL := 140.0
+const GIANT_CAPITALS_NEEDED := 2
+const GIANT_RESERVE_MEN := 140.0
+const GIANT_PRESTIGE := 25.0
 const TRUCK_CARGO := 300.0
 const TRUCK_LOAD_RATE := 80.0
 const DEPOT_FILL_RATE := 40.0
@@ -125,12 +134,13 @@ const AI_NAMES := ["Easy", "Normal", "Hard"]
 static var AI_LEVEL: int = 1
 const MAPS := ["giant", "valley", "river", "city"]
 const MAP_NAMES := ["GIANT FRONT", "VALLEY", "RIVER", "CITY"]
-const MODES := ["skirmish", "mission_river", "mission_town", "mission_stand"]
-const MODE_NAMES := ["SKIRMISH", "MISSION: CROSSING", "MISSION: ALDENHOF", "MISSION: LAST STAND"]
-const MODE_MAPS := ["valley", "river", "city", "valley"]
+const MODES := ["giant", "skirmish", "mission_river", "mission_town", "mission_stand"]
+const MODE_NAMES := ["GIANT FRONT", "SKIRMISH", "MISSION: CROSSING", "MISSION: ALDENHOF", "MISSION: LAST STAND"]
+const MODE_MAPS := ["giant", "valley", "river", "city", "valley"]
 static var MAP_ID: String = "giant"
 static var MAP_SEED: int = 0
-static var MODE: String = "skirmish"
+static var MODE: String = "giant"
+static var PENDING_SAVE: String = ""
 static var START_RES: int = 1
 static var CAP_SET: int = 60
 static var RES_SCALE: float = 1.0

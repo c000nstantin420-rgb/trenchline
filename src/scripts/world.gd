@@ -40,6 +40,8 @@ var over_layer := TileMapLayer.new()
 var _rng := RandomNumberGenerator.new()
 var _built := false
 var dirty_cells: Array = []
+var giant_preplaced: bool = false
+var giant_stats: Dictionary = {}
 
 const G_TILE := ["grass", "field", "forest", "town", "road", "water", "mud", "forest"]
 
@@ -741,6 +743,8 @@ func generate(map_id_: String = "valley", map_seed_: int = 0) -> void:
 	zones.clear()
 	buildings.clear()
 	checkpoint_slots.clear()
+	giant_preplaced = false
+	giant_stats.clear()
 	var md: Dictionary = MapDefs.get_def(map_id)
 	var cnt: Dictionary = md.get("counts", {})
 	var area_f: float = float(MAPW * MAPH) / (256.0 * 256.0)
@@ -910,6 +914,111 @@ func generate(map_id_: String = "valley", map_seed_: int = 0) -> void:
 	_build_zones()
 	if int(md.get("checkpoints", 0)) > 0:
 		_build_checkpoints(int(md["checkpoints"]), Vector2i(_sx(12), _sy(142)), Vector2i(_sx(180), _sy(28)))
+
+
+func _giant_find_hq(team: int):
+	for b in buildings:
+		if b.alive and b.kind == "hq" and int(b.team) == team:
+			return b
+	return null
+
+
+func _giant_try_build(kind: String, team: int, pos: Vector2, scan: int = 6):
+	var b0: BuildingScript = null
+	for r in range(0, scan + 1):
+		for dy in range(-r, r + 1):
+			for dx in range(-r, r + 1):
+				if maxi(absi(dx), absi(dy)) != r:
+					continue
+				var c: Vector2i = cell_of(pos)
+				var cx: int = c.x + dx - int(Data.BUILDINGS[kind]["w"]) / 2
+				var cy: int = c.y + dy - int(Data.BUILDINGS[kind]["h"]) / 2
+				if can_place(kind, cx, cy):
+					b0 = add_building(kind, cx, cy, team)
+					b0.refresh_team_tex()
+					return b0
+	return null
+
+
+## Wave 8 P22: preconfigured Giant front — two trench lines, second line, bunkers, forward depots,
+## HQ techlabs/aidposts, assigned airfields. Called once per generated giant map at giant start.
+func _giant_preplace() -> Dictionary:
+	if giant_preplaced:
+		return giant_stats
+	giant_preplaced = true
+	var st: Dictionary = {"trenches": 0, "second_line": 0, "bunkers": 0, "depots": 0, "techlabs": 0, "aidposts": 0, "airfields": 0}
+	var hq0 = _giant_find_hq(0)
+	var hq1 = _giant_find_hq(1)
+	if hq0 == null or hq1 == null:
+		giant_stats = st
+		return st
+	var TS: float = 32.0
+	var a: Vector2 = hq0.position
+	var b: Vector2 = hq1.position
+	var d: Vector2 = (b - a).normalized()
+	var side: Vector2 = d.rotated(PI * 0.5)
+	var mid: Vector2 = a.lerp(b, 0.5)
+	for team in 2:
+		var sgn: float = -1.0 if team == 0 else 1.0
+		# main trench line (two interleaved rows for thickness) and second line behind it
+		for row in 2:
+			var off: float = sgn * (5.0 + float(row) * 0.8) * TS
+			var t: int = -106
+			while t <= 106:
+				var c: Vector2i = cell_of(mid + side * (float(t) * TS) + d * off)
+				if set_trench(c.x, c.y):
+					st["trenches"] += 1
+				t += 1
+		for row in 2:
+			var off2: float = sgn * (23.0 + float(row) * 0.8) * TS
+			var t2: int = -74
+			while t2 <= 74:
+				var c2: Vector2i = cell_of(mid + side * (float(t2) * TS) + d * off2)
+				if set_trench(c2.x, c2.y):
+					st["second_line"] += 1
+				t2 += 1
+		# bunkers just behind the main line
+		for tb in [-84, -56, -28, 0, 28, 56, 84]:
+			var bp: Vector2 = mid + side * (float(tb) * TS) + d * (sgn * 8.5 * TS)
+			var bk = _giant_try_build("bunker", team, bp, 4)
+			if bk != null:
+				st["bunkers"] += 1
+		# forward depots / checkpoints
+		for td in [-72, -24, 24, 72]:
+			var dp: Vector2 = mid + side * (float(td) * TS) + d * (sgn * 12.0 * TS)
+			var dep = _giant_try_build("depot", team, dp, 5)
+			if dep != null:
+				st["depots"] += 1
+		# HQ infrastructure: 2 techlabs + aidpost
+		var hq = hq0 if team == 0 else hq1
+		var fdir: Vector2 = (Data.map_center() - hq.position).normalized()
+		var rdir: Vector2 = fdir.rotated(PI * 0.5)
+		for k in 2:
+			var tp: Vector2 = hq.position + fdir * (150.0 + 30.0 * k) + rdir * (110.0 if k == 0 else -140.0)
+			var tl = _giant_try_build("techlab", team, tp, 5)
+			if tl != null:
+				st["techlabs"] += 1
+		var ap: Vector2 = hq.position + fdir * 175.0 + rdir * (20.0 if team == 0 else -20.0)
+		var aid = _giant_try_build("aidpost", team, ap, 5)
+		if aid != null:
+			st["aidposts"] += 1
+		# nearest existing airfield belongs to this side (third stays neutral)
+		var af = null
+		var bd: float = 1e12
+		for bd2 in buildings:
+			if bd2.alive and bd2.kind == "airfield" and int(bd2.team) < 0:
+				var dd: float = bd2.position.distance_to(hq.position)
+				if dd < bd:
+					bd = dd
+					af = bd2
+		if af == null:
+			af = _giant_try_build("airfield", team, hq.position + fdir * 230.0 - rdir * 160.0, 8)
+		if af != null:
+			af.team = team
+			af.refresh_team_tex()
+			st["airfields"] += 1
+	giant_stats = st
+	return st
 
 
 func _place_trench_segment(x0: int, y0: int, x1: int, y1: int) -> void:

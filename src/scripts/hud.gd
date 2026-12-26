@@ -43,6 +43,7 @@ var agency_open: bool = false
 var btn_snd: Button = null
 var btn_deploy: Button = null
 var btn_ai_opt: Button = null
+var btn_continue: Button = null
 var lbl_groups: Label = null
 var goals_panel = null
 var killfeed_panel = null
@@ -855,7 +856,7 @@ func _buildMenu() -> void:
 	var sp := Control.new()
 	sp.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	head.add_child(sp)
-	var ver := _lbl("v2.0.0-alpha14 · Giant Front", 12, Color(0.45, 0.52, 0.58))
+	var ver := _lbl("v2.0.0 · Giant Front", 12, Color(0.45, 0.52, 0.58))
 	ver.size_flags_vertical = Control.SIZE_SHRINK_END
 	head.add_child(ver)
 	var sub := _lbl("Modern Warfare RTS — Supply Lines · Trenches · Steel", 12, Color(0.78, 0.85, 0.9))
@@ -910,9 +911,20 @@ func _buildMenu() -> void:
 	dep_row.alignment = BoxContainer.ALIGNMENT_CENTER
 	dep_row.add_theme_constant_override("separation", 10)
 	v.add_child(dep_row)
+	var cb := Button.new()
+	cb.text = "CONTINUE"
+	cb.custom_minimum_size = Vector2(124, 56)
+	cb.focus_mode = Control.FOCUS_NONE
+	cb.add_theme_font_size_override("font_size", 14)
+	cb.tooltip_text = "Load the last Giant Front save"
+	_style_btn(cb, Color(0.55, 0.85, 0.62))
+	cb.visible = game != null and game.save_sys != null and game.save_sys.has_save()
+	cb.pressed.connect(_on_continue)
+	dep_row.add_child(cb)
+	btn_continue = cb
 	var b := Button.new()
 	b.text = "DEPLOY"
-	b.custom_minimum_size = Vector2(280, 56)
+	b.custom_minimum_size = Vector2(260, 56)
 	b.focus_mode = Control.FOCUS_NONE
 	b.add_theme_font_size_override("font_size", 22)
 	_style_btn(b, Color(0.4, 0.8, 0.95))
@@ -1166,6 +1178,11 @@ func _on_pause() -> void:
 	if game != null and game.state == "play":
 		game.paused = not game.paused
 		game.audio.play("click", Vector2.ZERO, -8.0)
+
+
+func _on_continue(_b = null) -> void:
+	if game != null:
+		game.load_last_save()
 
 
 func _on_deploy() -> void:

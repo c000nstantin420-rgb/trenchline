@@ -117,6 +117,7 @@ func find_cell_type(kind: String, cx: int, cy: int, radius: int = 60) -> Vector2
 
 func _run() -> void:
 	Data.set_map("valley")
+	Data.MODE = "skirmish"
 	game = load("res://main.tscn").instantiate()
 	root.add_child(game)
 	await process_frame

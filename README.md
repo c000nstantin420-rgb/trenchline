@@ -358,6 +358,36 @@ valley/river/city remain selectable in the menu (cycle MAP); missions keep their
 - Wave 0 remaining (P0.3 deeper perf): building MultiMesh batching, shadows default / auto-gfx tuning,
   chunk-hitch smoothing, sim LOD. Contracts/status: skill `trenchline-rts` → `references/giant-front.md`.
 
+## v2.0.0-alpha5 — Wave 1 core: economy 2.0, cash/research, Tech Lab & tech tree, upgrades
+
+- **Pools generalized** (`Data.POOL_KEYS`): `fuel, ammo, men, cash, research, food`. `pool_ok/pool_pay/cost_text`
+  iterate arbitrary cost keys. New income (additive; old fuel/ammo/men rates unchanged): HQ +0.8 cash/s,
+  oil +0.35, ammo plant +0.25, house +0.22, station +0.3, refinery +0.4; start cash 550, food 450.
+- **Tech Lab** (3×3, 600 hp, 22 s, cost 80F/40M/220C; engineer order via order-bar `Lab` or key `L`;
+  income **+1.6 research/s**). 10 techs (`scripts/content/techs.gd`): Field Logistics (+10 % income) →
+  Composite Armour (veh −12 % dmg) → APFSDS (+15 % dmg vs veh); Drone Datalink (+25 % drone vision) →
+  Signal Jamming → Fibre-Optic Drones → Fibre Interception; Field Agents → Sabotage Cells /
+  Counter-Intelligence. Research queue (`scripts/tech.gd`, module `tech`): prereq + cost up front,
+  timed progress. EW/agency techs are researchable flags now; active systems in Waves 3/5.
+- **Upgrades** (cash, one-time, `scripts/content/upgrades.gd`): Reactive Armour Kit $300 (veh −10 % dmg),
+  Ammo Industry Refit $220 (+5 % income), Drone Battery Pack $180 (+15 % drone vision), Gunner Optics
+  $260 (+5 % dmg vs veh, needs Composite Armour). Stack with techs via `tech.mod(team, key)`.
+- Wired effects: vehicle `take_damage` ×(1 − veh_armor); `fire_bullet` vs veh/arty ×(1 + dmg_veh);
+  `vision_px` air ×(1 + drone_vision); `_supply_tick` income ×(1 + income_all).
+- **UI:** top bar adds `$ cash` and `RES research` (+income) and is compacted (title 15, gap 5, PAUSE 58,
+  TECH 50) to fit 1280; **TECH panel** (TECH button or `Y`; ESC/Y closes; overlay on top; click a row to
+  research/buy; live status). Order bar shows `Lab` for engineers. `__tl` now exposes cash/research/tech_open.
+- **AI:** builds Tech Lab after depot, researches logistics→drone_range→armor_plates→apfsds→…, buys upgrades
+  when cash > 260.
+- Tests: **`tests/test_tech.gd` 42 asserts** (pools generic, research gate/cost/progress, prereqs,
+  stacking, tank damage −22 % applied, drone vision +25 %, techlab income, AI research). `tests/run_all.sh`
+  = 7 suites: selftest 226, mapdefs 15, bus 7, **tech 42**, mapcheck 150, mapcheck_giant 120, duel 5/5.
+- Live browser alpha5: BOOT 19.7 s, steady 10 fps, draws 269, JS_ERRORS []; TECH token click opens panel
+  (`TECH PANEL open: True`); vision check: panel on top (no HUD overlap), right status column inside
+  border; 3 long descriptions still truncated in live build (shortened in source for next deploy).
+  Still open: Wave 1 automation policy engine (auto/ask/off), food consumption; P0.3 perf leftovers
+  (building batching, shadows/auto-gfx, chunk hitch smoothing, sim LOD). Next: Wave 2 destruction/terrain.
+
 ## Controls & HUD (touch-first iPad)
 - **Camera rotation**: Q/E keys, HUD `⟲ ⟳` buttons (touch), and **two-finger twist** on touch
   screens; `+ −` zoom buttons and pinch zoom; 2-finger pan unchanged. New `zoom`/`yaw` state in `__tl`.

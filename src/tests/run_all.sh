@@ -30,6 +30,7 @@ run_suite test_infra_prisoners.gd
 run_suite test_air.gd
 run_suite test_combat2.gd
 run_suite test_ui_close.gd
+run_suite test_ui_layout.gd
 run_suite test_squad_ai.gd
 run_suite test_giant.gd
 run_suite test_save.gd

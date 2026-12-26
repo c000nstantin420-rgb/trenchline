@@ -265,7 +265,7 @@ func tick(dt: float) -> void:
 			_resolve_power_attack(t)
 	_check_end()
 	# autosave once per 60 s of play
-	if (not game.manual_sim) or bool(game.get("autosave_test")):
+	if bool(game.autosave_enabled) and ((not game.manual_sim) or bool(game.get("autosave_test"))):
 		autosave_acc += dt
 		if autosave_acc >= autosave_interval:
 			autosave_acc = 0.0

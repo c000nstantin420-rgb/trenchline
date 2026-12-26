@@ -145,6 +145,7 @@ var giant = null
 var save_sys = null
 var prestige: Array = [0.0, 0.0]
 var autosave_test: bool = false
+var autosave_enabled: bool = true
 var _unit_near: Dictionary = {}
 var _lod_t: float = 0.0
 var mods: Dictionary = {}
@@ -650,7 +651,7 @@ func _web_status(delta: float) -> void:
 		return
 	_web_t = 0.5
 	var d: Dictionary = {
-		"v": "2.0.0", "map": str(Data.MAP_ID), "mw": int(Data.MAPW), "mh": int(Data.MAPH), "state": state, "cash": int(pools[0].get("cash", 0.0)), "research": int(pools[0].get("research", 0.0)), "tech_open": bool(hud != null and hud.tech_open), "tac_open": bool(hud != null and hud.tac_open), "fires": int(terrain.stats()["fires"]) if terrain != null else 0, "scars": int(terrain.stats()["scars"]) if terrain != null else 0, "contacts": int(intel.contacts(0).size()) if intel != null else 0, "alerts": int(intel.alerts_for(0).size()) if intel != null else 0, "links": int(links.links.size()) if links != null else 0, "auto_fires": int(links.auto_fires) if links != null else 0, "jam_events": int(comms.jam_events) if comms != null else 0, "auto_routes": int(logistics.auto_routes) if logistics != null else 0, "cards": int(civilians.pending[0].size()) if civilians != null else 0, "sieges": int(civilians.stats()["sieges"]) if civilians != null else 0, "pows": int(prisoners.pows_held[0]) if prisoners != null else 0, "agents": int(agents.agents_of(0).size()) if agents != null else 0, "blackout": snappedf(float(infra.blackout[0]), 0.01) if infra != null else 0.0, "agency_open": bool(hud != null and hud.agency_open), "air_ops": int(air.ops.size()) if air != null else 0, "air_strikes": int(air.strikes_warned) if air != null else 0, "air_landed": int(air.landed_refueled) if air != null else 0, "air_transports": int(air.transports_done) if air != null else 0, "air_shotdown": int(air.shot_down) if air != null else 0, "room_clears": int(combat2.room_clears_done) if combat2 != null else 0, "floors_collapsed": int(combat2.floors_collapsed) if combat2 != null else 0, "t": snappedf(time_s, 0.1), "units": units.size(), "mission": (mission if state == "play" else str(Data.MODE)), "save": bool(save_sys != null and save_sys.has_save()), "giant": {"quiet": bool(giant != null and giant.quiet), "quiet_time": float(giant.quiet_time) if giant != null else 0.0, "escalation": int(giant.escalation) if giant != null else 0, "light_waves": int(giant.light_waves) if giant != null else 0, "power_attacks": int(giant.power_attacks) if giant != null else 0, "arms0": int(giant.army_counts[0]) if giant != null else 0, "arms1": int(giant.army_counts[1]) if giant != null else 0, "auto_routes": int(logistics.auto_routes) if logistics != null else 0, "caps0": int(giant.capitals_held(0)) if giant != null and giant.active else 0},
+		"v": "2.0.0", "map": str(Data.MAP_ID), "mw": int(Data.MAPW), "mh": int(Data.MAPH), "state": state, "cash": int(pools[0].get("cash", 0.0)), "research": int(pools[0].get("research", 0.0)), "tech_open": bool(hud != null and hud.tech_open), "tac_open": bool(hud != null and hud.tac_open), "fires": int(terrain.stats()["fires"]) if terrain != null else 0, "scars": int(terrain.stats()["scars"]) if terrain != null else 0, "contacts": int(intel.contacts(0).size()) if intel != null else 0, "alerts": int(intel.alerts_for(0).size()) if intel != null else 0, "links": int(links.links.size()) if links != null else 0, "auto_fires": int(links.auto_fires) if links != null else 0, "jam_events": int(comms.jam_events) if comms != null else 0, "auto_routes": int(logistics.auto_routes) if logistics != null else 0, "cards": int(civilians.pending[0].size()) if civilians != null else 0, "sieges": int(civilians.stats()["sieges"]) if civilians != null else 0, "pows": int(prisoners.pows_held[0]) if prisoners != null else 0, "agents": int(agents.agents_of(0).size()) if agents != null else 0, "blackout": snappedf(float(infra.blackout[0]), 0.01) if infra != null else 0.0, "agency_open": bool(hud != null and hud.agency_open), "air_ops": int(air.ops.size()) if air != null else 0, "air_strikes": int(air.strikes_warned) if air != null else 0, "air_landed": int(air.landed_refueled) if air != null else 0, "air_transports": int(air.transports_done) if air != null else 0, "air_shotdown": int(air.shot_down) if air != null else 0, "room_clears": int(combat2.room_clears_done) if combat2 != null else 0, "floors_collapsed": int(combat2.floors_collapsed) if combat2 != null else 0, "t": snappedf(time_s, 0.1), "units": units.size(), "ui": {"drawer_open": bool(hud != null and hud.drawer != null and hud.drawer.open), "drawer_tab": str(hud.drawer.active_tab) if (hud != null and hud.drawer != null) else "", "onboard_idx": int(hud.onboard_panel.idx) if (hud != null and hud.onboard_panel != null) else -1, "onboard_dismissed": bool(hud != null and hud.onboard_panel != null and hud.onboard_panel.dismissed), "autosave": bool(autosave_enabled), "policies": {"auto_reinforce": str(automation.policy(0, "auto_reinforce")) if automation != null else "", "auto_logistics": str(automation.policy(0, "auto_logistics")) if automation != null else "", "auto_links": str(automation.policy(0, "auto_links")) if automation != null else ""}}, "mission": (mission if state == "play" else str(Data.MODE)), "save": bool(save_sys != null and save_sys.has_save()), "giant": {"quiet": bool(giant != null and giant.quiet), "quiet_time": float(giant.quiet_time) if giant != null else 0.0, "escalation": int(giant.escalation) if giant != null else 0, "light_waves": int(giant.light_waves) if giant != null else 0, "power_attacks": int(giant.power_attacks) if giant != null else 0, "arms0": int(giant.army_counts[0]) if giant != null else 0, "arms1": int(giant.army_counts[1]) if giant != null else 0, "auto_routes": int(logistics.auto_routes) if logistics != null else 0, "caps0": int(giant.capitals_held(0)) if giant != null and giant.active else 0},
 		"fps": int(Engine.get_frames_per_second()), "winner": winner,
 		"vp0": snappedf(float(vp[0]), 0.1), "vp1": snappedf(float(vp[1]), 0.1),
 		"kills0": int(stats.get("kills", [0, 0])[0]), "yaw": cam_yaw, "zoom": cam_zoom, "mode": mode, "sel": sel.size(), "end_reason": end_reason, "vp": [float(vp[0]), float(vp[1])], "zones": _zones_summary(), "tut": tutorial_index(), "prog0": [float(world.zones[0]["prog"]), int(world.zones[0]["prog_team"])] if world.zones.size() > 0 else [], "pools": [int(pools[0]["fuel"]), int(pools[0]["ammo"])],
@@ -1008,6 +1009,7 @@ func _load_settings() -> void:
 	Data.CAP_SET = clampi(int(cf.get_value("game", "cap", Data.CAP_SET)), 20, 120)
 	Data.RES_SCALE = clampf(float(cf.get_value("game", "res", Data.RES_SCALE)), 0.5, 1.0)
 	_settings_muted = bool(cf.get_value("audio", "muted", false))
+	autosave_enabled = bool(cf.get_value("game", "autosave", true))
 	if audio != null:
 		audio.set_muted(_settings_muted)
 
@@ -1027,6 +1029,7 @@ func _save_settings() -> void:
 	cf.set_value("game", "cap", int(Data.CAP_SET))
 	cf.set_value("game", "res", float(Data.RES_SCALE))
 	cf.set_value("audio", "muted", bool(audio != null and audio.muted))
+	cf.set_value("game", "autosave", bool(autosave_enabled))
 	cf.save("user://settings.cfg")
 
 
@@ -3421,6 +3424,14 @@ func _opt_positions() -> Dictionary:
 				var gr3: Vector2 = hud.tac_panel.get_global_rect().position
 				var rc3: Vector2 = (tc["r"] as Rect2).get_center()
 				out["tac_close"] = [snappedf(gr3.x + rc3.x, 0.1), snappedf(gr3.y + rc3.y, 0.1)]
+	if hud.drawer != null and hud.drawer.visible:
+		var dp: Dictionary = hud.drawer.opt_positions()
+		for k in dp.keys():
+			out[str(k)] = dp[k]
+	if hud.onboard_panel != null and hud.onboard_panel.visible:
+		var op: Dictionary = hud.onboard_panel.opt_positions()
+		for k in op.keys():
+			out[str(k)] = op[k]
 	return out
 
 

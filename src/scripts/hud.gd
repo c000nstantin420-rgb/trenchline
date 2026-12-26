@@ -6,6 +6,8 @@ const Art = preload("res://scripts/art.gd")
 const TacScript = preload("res://scripts/tacview.gd")
 const EventCardsScript = preload("res://scripts/eventcards.gd")
 const AgencyScript = preload("res://scripts/agencyview.gd")
+const UiDrawerScript = preload("res://scripts/ui_drawer.gd")
+const UiOnboardScript = preload("res://scripts/ui_onboard.gd")
 
 var game = null
 var build_open: bool = false
@@ -44,6 +46,8 @@ var btn_snd: Button = null
 var btn_deploy: Button = null
 var btn_ai_opt: Button = null
 var btn_continue: Button = null
+var drawer = null
+var onboard_panel = null
 var lbl_groups: Label = null
 var goals_panel = null
 var killfeed_panel = null
@@ -548,6 +552,17 @@ func setup(g) -> void:
 	_buildMenu()
 	_buildEnd()
 	_buildPause()
+	drawer = UiDrawerScript.new()
+	drawer.hud = self
+	drawer.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+	drawer.mouse_filter = Control.MOUSE_FILTER_STOP
+	drawer.visible = false
+	_root.add_child(drawer)
+	onboard_panel = UiOnboardScript.new()
+	onboard_panel.hud = self
+	onboard_panel.position = Vector2(10, 244)
+	onboard_panel.size = Vector2(372, 178)
+	_root.add_child(onboard_panel)
 
 
 func _flat(c: Color, border: Color = Color(1, 1, 1, 0.10), r: int = 8, mx: float = 6.0) -> StyleBoxFlat:
@@ -1349,6 +1364,18 @@ func _process(delta: float) -> void:
 	if _aux_t >= 0.25:
 		_aux_t = 0.0
 		var playing: bool = game.state == "play"
+		var overlay_open: bool = tech_open or tac_open or agency_open or build_open
+		if game.civilians != null and game.civilians.pending[0].size() > 0:
+			overlay_open = true
+		if drawer != null:
+			drawer.visible = playing and not overlay_open
+			if drawer.visible:
+				drawer.update_layout()
+				drawer.queue_redraw()
+		if onboard_panel != null:
+			onboard_panel.visible = playing and not overlay_open and not bool(onboard_panel.dismissed)
+			if onboard_panel.visible:
+				onboard_panel.queue_redraw()
 		if tech_panel != null:
 			if tech_open and not playing:
 				toggle_tech()

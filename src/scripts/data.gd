@@ -377,6 +377,36 @@ const BUILDINGS := {
 		"income": {}, "cost": {"fuel": 0.0, "ammo": 0.0, "men": 0.0},
 		"build_time": 0.0, "garrison": false,
 	},
+	"power_plant": {
+		"name": "Power Plant", "w": 3, "h": 3, "hp": 720.0, "vision": 260.0,
+		"fuel_cap": 0.0, "ammo_cap": 0.0, "source": false, "capture": 8.0,
+		"income": {}, "cost": {"fuel": 90.0, "ammo": 0.0, "men": 30.0, "cash": 200.0},
+		"build_time": 22.0, "garrison": false, "buildable": true, "gen": 12.0,
+	},
+	"substation": {
+		"name": "Substation", "w": 2, "h": 2, "hp": 420.0, "vision": 200.0,
+		"fuel_cap": 0.0, "ammo_cap": 0.0, "source": false, "capture": 6.0,
+		"income": {}, "cost": {"fuel": 30.0, "ammo": 0.0, "men": 10.0, "cash": 80.0},
+		"build_time": 12.0, "garrison": false, "buildable": true, "dist": 1200.0,
+	},
+	"comms_tower": {
+		"name": "Comms Tower", "w": 2, "h": 2, "hp": 400.0, "vision": 260.0,
+		"fuel_cap": 0.0, "ammo_cap": 0.0, "source": false, "capture": 6.0,
+		"income": {}, "cost": {"fuel": 25.0, "ammo": 0.0, "men": 10.0, "cash": 90.0},
+		"build_time": 12.0, "garrison": false, "buildable": true, "range": 1400.0,
+	},
+	"water_works": {
+		"name": "Water Works", "w": 3, "h": 3, "hp": 600.0, "vision": 220.0,
+		"fuel_cap": 0.0, "ammo_cap": 0.0, "source": false, "capture": 8.0,
+		"income": {}, "cost": {"fuel": 60.0, "ammo": 0.0, "men": 20.0, "cash": 160.0},
+		"build_time": 20.0, "garrison": false, "buildable": true, "water": 6.0,
+	},
+	"pow_camp": {
+		"name": "POW Camp", "w": 4, "h": 3, "hp": 620.0, "vision": 240.0,
+		"fuel_cap": 0.0, "ammo_cap": 0.0, "source": false, "capture": 8.0,
+		"income": {}, "cost": {"fuel": 40.0, "ammo": 0.0, "men": 20.0, "cash": 80.0},
+		"build_time": 18.0, "garrison": false, "buildable": true, "cap": 24.0,
+	},
 	"aidpost": {
 		"name": "Field Hospital", "w": 2, "h": 2, "hp": 520.0, "vision": 240.0,
 		"fuel_cap": 0.0, "ammo_cap": 0.0, "source": false, "capture": 6.0,

@@ -4,6 +4,8 @@ extends CanvasLayer
 const Data = preload("res://scripts/data.gd")
 const Art = preload("res://scripts/art.gd")
 const TacScript = preload("res://scripts/tacview.gd")
+const EventCardsScript = preload("res://scripts/eventcards.gd")
+const AgencyScript = preload("res://scripts/agencyview.gd")
 
 var game = null
 var build_open: bool = false
@@ -35,6 +37,9 @@ var tech_panel = null
 var tech_open: bool = false
 var tac_panel = null
 var tac_open: bool = false
+var event_panel = null
+var agency_panel = null
+var agency_open: bool = false
 var btn_snd: Button = null
 var btn_deploy: Button = null
 var btn_ai_opt: Button = null
@@ -77,6 +82,11 @@ const ORDER_TIPS := {
 	"techlab": "Build a Tech Lab - generates research points (L). Tech panel: Y.",
 	"aidpost": "Build a Field Hospital - heals and rests infantry nearby (O).",
 	"training": "Build a Training Camp - new infantry squads start with +1 XP (F).",
+	"power_plant": "Build a Power Plant (gen 12) — [ key.",
+	"substation": "Build a Substation — ] key.",
+	"comms_tower": "Build a Comms Tower (radio relay 1400) — ; key.",
+	"water_works": "Build a Water Works (keeps captured cities calm) — ' key.",
+	"pow_camp": "Build a POW Camp (cap 24, needs guards + food) — \\ key.",
 }
 
 const ORDER_DEFS := [
@@ -310,7 +320,7 @@ class SelPanel extends Control:
 			draw_string(f, Vector2(12, 32), "Drag to select units", HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color(0.6, 0.68, 0.75))
 			draw_string(f, Vector2(12, 54), "Right-click: move / attack · truck + own depot: supply route", HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color(0.45, 0.52, 0.58))
 			draw_string(f, Vector2(12, 74), "A attack-move · H hold · S stop · B build · TAB tactics", HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color(0.45, 0.52, 0.58))
-			draw_string(f, Vector2(12, 92), "Q/E yaw · U smoke · V AP/HE · P ponton · O aidpost · F training", HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color(0.45, 0.52, 0.58))
+			draw_string(f, Vector2(12, 92), "Q/E yaw · U smoke · V HE · P ponton · O aid · F train · I agency", HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color(0.45, 0.52, 0.58))
 			return
 		var x: float = 8.0
 		var count: int = 0
@@ -483,6 +493,18 @@ func setup(g) -> void:
 	tac_panel.mouse_filter = Control.MOUSE_FILTER_STOP
 	tac_panel.visible = false
 	_root.add_child(tac_panel)
+	event_panel = EventCardsScript.new()
+	event_panel.hud = self
+	event_panel.set_anchors_preset(Control.PRESET_FULL_RECT)
+	event_panel.mouse_filter = Control.MOUSE_FILTER_STOP
+	event_panel.visible = false
+	_root.add_child(event_panel)
+	agency_panel = AgencyScript.new()
+	agency_panel.hud = self
+	agency_panel.set_anchors_preset(Control.PRESET_FULL_RECT)
+	agency_panel.mouse_filter = Control.MOUSE_FILTER_STOP
+	agency_panel.visible = false
+	_root.add_child(agency_panel)
 	goals_panel = GoalsPanel.new()
 	goals_panel.hud = self
 	goals_panel.position = Vector2(10, 60)
@@ -820,7 +842,7 @@ func _buildMenu() -> void:
 	var sp := Control.new()
 	sp.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	head.add_child(sp)
-	var ver := _lbl("v2.0.0-alpha11 · Giant Front", 12, Color(0.45, 0.52, 0.58))
+	var ver := _lbl("v2.0.0-alpha12 · Giant Front", 12, Color(0.45, 0.52, 0.58))
 	ver.size_flags_vertical = Control.SIZE_SHRINK_END
 	head.add_child(ver)
 	var sub := _lbl("Modern Warfare RTS — Supply Lines · Trenches · Steel", 12, Color(0.78, 0.85, 0.9))
@@ -955,6 +977,10 @@ func _buildPause() -> void:
 func toggle_tac() -> void:
 	if not tac_open and tech_open:
 		toggle_tech()
+	if not tac_open and agency_open:
+		agency_open = false
+		if agency_panel != null:
+			agency_panel.visible = false
 	tac_open = not tac_open
 	if tac_panel != null:
 		if tac_open:
@@ -965,11 +991,31 @@ func toggle_tac() -> void:
 		game.audio.play("click", Vector2.ZERO, -8.0)
 
 
+func toggle_agency() -> void:
+	if not agency_open:
+		if tech_open:
+			toggle_tech()
+		if tac_open:
+			toggle_tac()
+	agency_open = not agency_open
+	if agency_panel != null:
+		if agency_open:
+			agency_panel.move_to_front()
+		agency_panel.visible = agency_open
+		agency_panel.queue_redraw()
+	if game != null and game.audio != null:
+		game.audio.play("click", Vector2.ZERO, -8.0)
+
+
 func _on_tech_btn() -> void:
 	toggle_tech()
 
 
 func toggle_tech() -> void:
+	if not tech_open and agency_open:
+		agency_open = false
+		if agency_panel != null:
+			agency_panel.visible = false
 	if not tech_open and tac_open:
 		tac_open = false
 		if tac_panel != null:
@@ -1283,6 +1329,19 @@ func _process(delta: float) -> void:
 				toggle_tac()
 			if tac_open:
 				tac_panel.queue_redraw()
+		if agency_panel != null:
+			if agency_open and not playing:
+				toggle_agency()
+			if agency_open:
+				agency_panel.queue_redraw()
+		if event_panel != null:
+			var want_cards: bool = playing and game.civilians != null and not game.civilians.pending[0].is_empty()
+			if event_panel.visible != want_cards:
+				event_panel.visible = want_cards
+				if want_cards:
+					event_panel.move_to_front()
+			if want_cards:
+				event_panel.queue_redraw()
 		if goals_panel != null:
 			goals_panel.visible = playing
 			goals_panel.queue_redraw()
@@ -1364,7 +1423,7 @@ func _mode_text() -> String:
 			return "MODE: BRIDGE — drag across water"
 		"demolish":
 			return "MODE: DEMOLISH — drag across a bridge"
-		"depot", "bunker", "techlab", "aidpost", "training":
+		"depot", "bunker", "techlab", "aidpost", "training", "power_plant", "substation", "comms_tower", "water_works", "pow_camp":
 			return "MODE: " + str(Data.BUILDINGS[game.mode]["name"]).to_upper() + " — tap a free spot"
 	return ""
 

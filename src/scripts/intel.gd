@@ -10,6 +10,7 @@ var _scan_t: float = 0.0
 var _alert_cd: Dictionary = {}
 var TTL := 12.0
 var MAX_ALERTS := 24
+var _next_ext: int = 1
 
 
 func setup(g) -> void:
@@ -22,6 +23,7 @@ func reset() -> void:
 	alerts.clear()
 	_scan_t = 0.0
 	_alert_cd.clear()
+	_next_ext = 1
 
 
 func tick(dt: float) -> void:
@@ -108,6 +110,16 @@ func contacts(team: int) -> Array:
 		if now - float(rec["t"]) <= TTL:
 			out.append(rec)
 	return out
+
+
+func add_contact(team: int, kind: String, pos: Vector2, conf: float, src: String = "external", est: String = "unknown") -> Dictionary:
+	if team < 0 or team > 1:
+		return {}
+	var key: String = "ext%d" % _next_ext
+	_next_ext += 1
+	var rec: Dictionary = {"id": key, "kind": kind, "pos": pos, "t": float(game.time_s), "conf": clampf(conf, 0.0, 1.0), "est": est, "team": 1 - team, "src": src, "eid": -1}
+	records[team][key] = rec
+	return rec
 
 
 func tac_contacts(team: int) -> Array:

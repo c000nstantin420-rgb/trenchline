@@ -18,6 +18,7 @@ var weapons: Array = []
 var role: String = "inf"
 var radius: float = 15.0
 var alive: bool = true
+var surrendered: bool = false
 
 var hp: float = 100.0
 var max_hp: float = 100.0
@@ -501,8 +502,18 @@ func order_supply_route(b) -> void:
 
 # ============================================================ per-tick update
 
+func state_name() -> String:
+	if surrendered:
+		return "surrendered"
+	return "alive" if alive else "dead"
+
+
 func update(dt: float) -> void:
 	if not alive:
+		return
+	if surrendered:
+		_moved = false
+		target = null
 		return
 	if in_transport != null:
 		if is_instance_valid(in_transport):

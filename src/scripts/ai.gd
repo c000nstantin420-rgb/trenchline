@@ -14,6 +14,7 @@ var _wave_size: int = 4
 var _drone_t: float = 12.0
 var _depot_cell: Vector2i = Vector2i(-1, -1)
 var _techlab_cell: Vector2i = Vector2i(-1, -1)
+var _agent_cd: float = 0.0
 var _engineer_task: int = 0
 var _rng := RandomNumberGenerator.new()
 var _fpv_t: float = 20.0
@@ -80,6 +81,7 @@ func _think() -> void:
 	if own.size() < Data.unit_cap():
 		_do_production(own, hq)
 	_do_research(own, hq)
+	_do_agents(own, hq)
 	_do_mines(own, hq)
 	_do_engineers(own, hq)
 	_do_logistics(own)
@@ -117,6 +119,30 @@ func _has_building(kind: String) -> bool:
 		if b.alive and b.team == team and b.kind == kind:
 			return true
 	return false
+
+
+func _do_agents(_own: Array, _hq) -> void:
+	if game.agents == null or game.tech == null or not game.tech.has(team, "agents"):
+		return
+	if float(game.time_s) < _agent_cd:
+		return
+	_agent_cd = float(game.time_s) + 14.0
+	var own_ag: Array = game.agents.agents_of(team)
+	if own_ag.is_empty():
+		if float(game.pools[team].get("cash", 0.0)) >= 150.0:
+			game.agents.recruit(team, "civil")
+		return
+	var idle = null
+	for a in own_ag:
+		if str(a.get("state", "")) == "idle":
+			idle = a
+			break
+	if idle == null:
+		return
+	if float(game.time_s) < 90.0:
+		game.agents.start_mission(team, "spy", idle, {})
+	elif game.civilians != null and game.civilians.cities.size() > 0:
+		game.agents.start_mission(team, "propaganda", idle, {"city": 0})
 
 
 func _do_research(_own: Array, _hq) -> void:

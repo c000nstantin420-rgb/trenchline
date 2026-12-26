@@ -1235,6 +1235,46 @@ func _make_building(b) -> Dictionary:
 			_cyl(root, 0.025, 0.7, Vector3(w3 * 0.30, 1.3, -d3 * 0.30), steel)
 			top_y = 1.0
 			band_y = 0.86
+		"power_plant":
+			_box(root, Vector3(w3 * 0.86, 0.62, d3 * 0.86), Vector3(0, 0.31, 0), _mat("bpow", Color(0.36, 0.38, 0.40)))
+			_cyl(root, w3 * 0.20, 0.26, Vector3(-w3 * 0.22, 0.76, d3 * 0.20), _mat("bpow2", Color(0.28, 0.30, 0.32)))
+			_cyl(root, w3 * 0.11, 1.15, Vector3(w3 * 0.26, 1.0, -d3 * 0.24), _mat("bstack", Color(0.32, 0.30, 0.28)))
+			top_y = 1.0
+			band_y = 0.60
+		"substation":
+			_box(root, Vector3(w3 * 0.9, 0.36, d3 * 0.9), Vector3(0, 0.18, 0), _mat("bsub", Color(0.30, 0.32, 0.34)))
+			for sx in [-0.28, 0.0, 0.28]:
+				_cyl(root, 0.06, 0.6, Vector3(w3 * float(sx), 0.65, d3 * 0.18), _mat("bsub2", Color(0.22, 0.24, 0.26)))
+				_box(root, Vector3(0.30, 0.28, 0.24), Vector3(w3 * float(sx), 0.45, -d3 * 0.16), _mat("bsub3", Color(0.24, 0.26, 0.28)))
+			top_y = 0.9
+			band_y = 0.38
+		"comms_tower":
+			_box(root, Vector3(w3 * 0.6, 0.4, d3 * 0.6), Vector3(0, 0.2, 0), conc)
+			_cyl(root, 0.07, 2.3, Vector3(0, 1.55, 0), steel)
+			_box(root, Vector3(0.46, 0.10, 0.08), Vector3(0, 2.35, 0), dark)
+			_box(root, Vector3(0.34, 0.10, 0.08), Vector3(0, 2.05, 0), dark)
+			_cyl(root, 0.05, 0.4, Vector3(0.10, 1.75, 0.0), steel, Vector3(0, 0, 0.9))
+			_cyl(root, 0.28, 0.05, Vector3(0.28, 1.95, 0), accent, Vector3(0.9, 0, 0))
+			top_y = 0.5
+			band_y = 0.42
+		"water_works":
+			_box(root, Vector3(w3 * 0.9, 0.34, d3 * 0.9), Vector3(0, 0.17, 0), _mat("bwater", Color(0.30, 0.36, 0.40)))
+			_cyl(root, w3 * 0.20, 0.60, Vector3(-w3 * 0.20, 0.62, 0), _mat("btank", Color(0.52, 0.58, 0.62)))
+			_cyl(root, w3 * 0.20, 0.60, Vector3(w3 * 0.25, 0.62, d3 * 0.05), _mat("btank", Color(0.52, 0.58, 0.62)))
+			_box(root, Vector3(w3 * 0.26, 0.34, d3 * 0.5), Vector3(0, 0.34, -d3 * 0.28), conc)
+			top_y = 0.9
+			band_y = 0.36
+		"pow_camp":
+			_box(root, Vector3(w3 * 0.96, 0.05, d3 * 0.96), Vector3(0, 0.03, 0), _mat("bcampg", Color(0.30, 0.28, 0.24)))
+			for k in 5:
+				_box(root, Vector3(0.07, 0.62, 0.07), Vector3(-w3 * 0.46 + float(k) * w3 * 0.23, 0.34, -d3 * 0.46), _mat("bfence", Color(0.34, 0.33, 0.31)))
+				_box(root, Vector3(0.07, 0.62, 0.07), Vector3(-w3 * 0.46 + float(k) * w3 * 0.23, 0.34, d3 * 0.46), _mat("bfence", Color(0.34, 0.33, 0.31)))
+			_box(root, Vector3(w3 * 0.28, 0.30, d3 * 0.34), Vector3(-w3 * 0.22, 0.20, 0), _mat("bhut", Color(0.42, 0.40, 0.34)))
+			_box(root, Vector3(w3 * 0.28, 0.30, d3 * 0.34), Vector3(w3 * 0.16, 0.20, d3 * 0.10), _mat("bhut", Color(0.42, 0.40, 0.34)))
+			_cyl(root, 0.05, 1.5, Vector3(w3 * 0.38, 0.95, -d3 * 0.36), steel)
+			_box(root, Vector3(0.36, 0.16, 0.36), Vector3(w3 * 0.38, 1.72, -d3 * 0.36), _mat("bwatch", Color(0.30, 0.28, 0.24)))
+			top_y = 0.6
+			band_y = 0.10
 		"aidpost":
 			_box(root, Vector3(w3 * 0.92, 0.55, d3 * 0.92), Vector3(0, 0.28, 0), _mat("bmed", Color(0.82, 0.84, 0.82)))
 			_box(root, Vector3(w3 * 0.92, 0.10, d3 * 0.92), Vector3(0, 0.58, 0), _mat("bmedroof", Color(0.70, 0.72, 0.70)))

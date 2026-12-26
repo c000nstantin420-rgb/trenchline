@@ -24,6 +24,9 @@ run_suite test_intel.gd
 run_suite test_links.gd
 run_suite test_people.gd
 run_suite test_logistics.gd
+run_suite test_civilians.gd
+run_suite test_agents.gd
+run_suite test_infra_prisoners.gd
 run_suite mapcheck.gd
 run_suite mapcheck_giant.gd
 run_suite duel_matrix.gd

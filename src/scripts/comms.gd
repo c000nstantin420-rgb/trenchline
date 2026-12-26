@@ -25,16 +25,23 @@ func reset() -> void:
 	_t = 0.0
 
 
+func _range_mult(team: int) -> float:
+	if game != null and game.infra != null:
+		return game.infra.range_mult(team)
+	return 1.0
+
+
 func _unit_range(u) -> float:
+	var r: float = Ew.UNIT_RANGE["veh"]
 	if str(u.role) == "air":
-		return Ew.UNIT_RANGE["air"]
-	if u.kind == "truck":
-		return Ew.UNIT_RANGE["truck"]
-	if u.role == "inf":
-		return Ew.UNIT_RANGE["inf"]
-	if u.role == "arty":
-		return Ew.UNIT_RANGE["arty"]
-	return Ew.UNIT_RANGE["veh"]
+		r = Ew.UNIT_RANGE["air"]
+	elif u.kind == "truck":
+		r = Ew.UNIT_RANGE["truck"]
+	elif u.role == "inf":
+		r = Ew.UNIT_RANGE["inf"]
+	elif u.role == "arty":
+		r = Ew.UNIT_RANGE["arty"]
+	return r * _range_mult(int(u.team))
 
 
 func radio_nodes(team: int) -> Array:
@@ -52,8 +59,10 @@ func radio_nodes(team: int) -> Array:
 				r = Ew.LAB_RANGE
 			"station":
 				r = Ew.STATION_RANGE
+			"comms_tower":
+				r = 1400.0
 		if r > 0.0:
-			out.append({"ref": b, "pos": b.position, "r": r})
+			out.append({"ref": b, "pos": b.position, "r": r * _range_mult(team)})
 	for u in game.units:
 		if not u.alive or u.team != team:
 			continue
@@ -65,6 +74,8 @@ func jammers(team: int) -> Array:
 	var out: Array = []
 	for u in game.units:
 		if u.alive and u.team == team and u.kind == "jammer":
+			if float(game.time_s) < float(u.get_meta("sabotaged_until", 0.0)):
+				continue
 			out.append(u)
 	return out
 

@@ -21,7 +21,7 @@ func _draw() -> void:
 	var vs: Vector2 = size
 	draw_rect(Rect2(0, 0, vs.x, vs.y), Color(0.01, 0.015, 0.025, 0.9))
 	var pw: float = minf(1040.0, vs.x - 40.0)
-	var ph: float = minf(640.0, vs.y - 30.0)
+	var ph: float = minf(vs.y - 30.0, maxf(480.0, 330.0 + 40.0 * float(maxi(st.get("agents", []).size(), st.get("missions", []).size()))))
 	var px: float = (vs.x - pw) * 0.5
 	var py: float = (vs.y - ph) * 0.5
 	draw_rect(Rect2(px, py, pw, ph), Color(0.045, 0.06, 0.08, 0.99))
@@ -54,7 +54,7 @@ func _draw() -> void:
 		my += 24.0
 	for m in ms:
 		draw_rect(Rect2(c2, my, pw * 0.5, 36), Color(0.075, 0.1, 0.13, 0.95))
-		draw_string(f, Vector2(c2 + 8, my + 15), "%s → %s" % [str(m["kind"]).to_upper(), str(m["target_label"])], HORIZONTAL_ALIGNMENT_LEFT, 300, 11, Color(0.9, 0.94, 0.98))
+		draw_string(f, Vector2(c2 + 8, my + 15), "%s -> %s" % [str(m["kind"]).to_upper(), str(m["target_label"])], HORIZONTAL_ALIGNMENT_LEFT, 300, 11, Color(0.9, 0.94, 0.98))
 		draw_rect(Rect2(c2 + 8, my + 23, pw * 0.5 - 160, 6), Color(0.02, 0.03, 0.04, 0.9))
 		draw_rect(Rect2(c2 + 8, my + 23, (pw * 0.5 - 160) * clampf(float(m["progress"]), 0.0, 1.0), 6), Color(0.45, 0.8, 1.0))
 		draw_string(f, Vector2(c2 + pw * 0.5 - 136, my + 29), "risk %d%%  %d%%" % [int(float(m["risk"]) * 100.0), int(float(m["progress"]) * 100.0)], HORIZONTAL_ALIGNMENT_LEFT, -1, 10, Color(0.8, 0.85, 0.9))
@@ -65,7 +65,7 @@ func _draw() -> void:
 	ay += 12.0
 	var acts: Array = [
 		["recruit", "Recruit agent — $%d" % int(st.get("agent_cost", 120)), "Hire a new field agent (cover: civil)."],
-		["spy", "Reconnaissance (spy)", "Send an idle agent to observe enemy rear: troops, tech, plans → IntelStore."],
+		["spy", "Reconnaissance (spy)", "Send an idle agent to observe enemy rear: troops, tech, plans -> IntelStore."],
 		["steal_tech", "Tech theft", "Steal research data: +40 research and a secret report."],
 		["counter_intel", "Counter-intelligence sweep", "Raise own security for 60 s; catches enemy agents."],
 		["propaganda", "Propaganda (nearest city)", "Shift a city's attitude toward you (+0.2)."],

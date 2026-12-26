@@ -591,6 +591,65 @@ valley/river/city remain selectable in the menu (cycle MAP); missions keep their
   the enemy; civilians are abstract (no refugee columns); engineers repairing damaged (not destroyed)
   infrastructure uses existing repair paths untested; giant map has no preplaced infrastructure.
 
+## v2.0.0-alpha13 — Wave 6: air war (airfield, helicopters, strike jets, MANPADS, air missions)
+
+- **Airfield & air units** (`data.gd`, `air.gd`, `content/units2.gd`): the existing map **Airfield** is now
+  buildable (engineer key **`,`**, 4×3, 900 hp, 80F/20M/$220, 28 s; kept 4×3 instead of 5×3 to avoid
+  churning mapcheck_giant layouts; giant already has 3 preplaced airfields). New units: **Attack
+  Helicopter** (240 hp, strike/recon/CAP), **Transport Helicopter** (190 hp, carries 1–8 soldiers,
+  medevac), **Strike Jet** (160 hp, requires **Air Superiority** tech, strike/CAP), **MANPADS Team**
+  (3-man infantry, AA-only weapon). New **Air** build tab (tab buttons narrowed to 64 px so five tabs fit).
+  Aircraft production requires an alive own airfield and spawns parked beside it; `queue_build` rejects
+  otherwise.
+- **Mission launch rules** (`air.launch(team, unit, kind, opts)`): needs alive own **airfield**, **ground
+  crew** (any friendly infantry squad within 340 px), airfield fuel/ammo launch cost (heli_atk 22F/14A,
+  heli_transport 18F/0A, jet_strike 30F/20A) and **Air Superiority** tech for the jet. Launch burns 25
+  unit fuel; landing refuels the aircraft back to max from 15 pool fuel (`landed_refueled`).
+  Missions: **STRIKE** (heli_atk/jet_strike: strike warning event + HUD "AIR STRIKE INBOUND", explosion
+  85 px/260 dmg/heli or 120 px/420 dmg/ap 120/jet at target), **RECON** (reveals fog circle r=11 tiles
+  and writes `air_recon` IntelStore contacts for enemy ground units within 900 px), **CAP** (jet patrols
+  15 s at point, damaging enemy aircraft within 900 px every 0.5 s for 110 dmg), **TRANSPORT** (loads a
+  ≤8-soldier friendly infantry squad, hides it in transit, drops it at the destination,
+  `transports_done`), **EVAC** (flies to a friendly infantry squad, calls `people.stabilize_squad` —
+  stops bleeding, removes bleed injuries, +10 hp per wounded soldier, `evac_saved`).
+- **Aircraft movement & combat**: straight-line parametric flight over terrain/water (terrain/mountain
+  collision and per-distance fuel are not modelled — launch/land costs are flat), heading follows travel
+  direction, 3D models: helicopters with fuselage/boom/skids and **crossed thin rotor blades** (replaced
+  an earlier opaque 10-sided rotor disc after vision review), jet with swept wings/twin tail; altitude
+  offsets: heli 2.3, jet 4.2, recon 2.6, fpv 1.9. New air units are never concealed by forest; existing
+  AA trucks get LOS bypass vs aircraft. **MANPADS**: 2 launchers + rifle, MANPADS weapon range 620,
+  dmg 95, ap 40, rof 0.4, `aa_only`; rifle/ordinary infantry cannot target air units (tested).
+  Helicopter crash: if a transport is shot down, 50 % of cargo soldiers survive and are dropped near the
+  wreck (`air_shot_down`), otherwise the squad is lost.
+- **Player controls**: select an aircraft and press **F1** (strike at cursor, heli_atk/jet_strike),
+  **F2** (recon), **F3** (CAP, jet), **F4** (transport: selected or nearby idle infantry squad to cursor),
+  **F5** (medevac: selected or nearest wounded friendly squad); **A + click ground** on a helicopter/jet
+  also launches a STRIKE. Airfield: engineer key `,`; build-mode text and order tips updated.
+- **AI**: `_do_air` (20 s cadence) queues a jet (tech + $280/fuel 160) or heli_atk (cash 200/fuel 120) when
+  no air units exist, walks an idle infantry squad to the airfield if crew is missing, and launches
+  CAP/STRIKE/RECON at the nearest intel contact or front-line point; AI research order now includes
+  Air Superiority. (Minimal: no transport/evac AI, one launch per cycle.)
+- **Bugfix found along the way**: HUD `_refresh_top` crashed on team-owned houses' `food` income
+  (`rates` dictionary lacked `food`); added food rate bucket and safe lookup.
+- **Tests (17 suites / 880 checks):** selftest 226, mapdefs 15, bus 7, tech 42, terrain 49, comms 22,
+  intel 31, links 22, people 29, logistics 12, civilians 37, agents 40, infra_prisoners 40, **air 33**,
+  mapcheck 150, mapcheck_giant 120, duel 5/5.
+- **Live (alpha13, pck `7edfe8f9…`, fix commit `5a07c0e`):** remote == local HTTP 200, JS_ERRORS [];
+  TL_W6: `BOOT 19.7 s`, steady 10 fps, draws 269, proc_ms 277.6 → `W6 air flight ops 1 strikes 1`;
+  `air later hit True kills 2`; `airtrans dropped True transports 1 landed 1`. Vision: 13_air shows the
+  attack helicopter in flight over the giant map with a clean four-blade rotor (no opaque disc);
+  14_air_hit shows fires/smoke at the impact site, killfeed `Rifle Squad destroyed` + `Supply Truck
+  destroyed`, helicopter banking away; 15/16 show the transport helicopter and the dropped cyan-ringed
+  infantry squad at the drop area. QA helper decoupled from low-fps sim time: webtest polls `kills0` and
+  `air_transports` instead of fixed sleeps; QA follow camera only while outbound so the impact/drop
+  area stays framed.
+- **Still open:** no air command panel/touch UI for F1–F5 (keyboard/browser only; iPad lacks these keys);
+  straight-line flight ignores mountains/obstacles and per-distance fuel; no air-to-air dogfight beyond
+  CAP periodic damage; no helicopter hover auto-attack (damage only via missions); no transport UI for
+  loading arbitrary squads besides F4; no parachute/crash visuals (cargo survival is abstract);
+  AI only uses strike/recon/CAP, not transport/evac; MANPADS is hitscan bullet with AA flag rather than a
+  missile projectile; aircraft can't be shot by rifles but also don't evade; no airfield parking cap.
+
 ## Controls & HUD (touch-first iPad)
 - **Camera rotation**: Q/E keys, HUD `⟲ ⟳` buttons (touch), and **two-finger twist** on touch
   screens; `+ −` zoom buttons and pinch zoom; 2-finger pan unchanged. New `zoom`/`yaw` state in `__tl`.

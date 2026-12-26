@@ -7,7 +7,7 @@ on:
 jobs:
   selftest:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
       - name: Cache Godot
@@ -32,3 +32,8 @@ jobs:
           cd src
           ../Godot_v4.7.2-stable_linux.x86_64 --headless --path . --script tests/selftest.gd 2>&1 | tee selftest.log
           grep -q "RESULT: .* passed, 0 failed" selftest.log
+      - name: Full headless suite (mapdefs, bus, mapcheck, giant map, duels)
+        run: |
+          cd src
+          chmod +x tests/run_all.sh
+          GODOT="$PWD/../Godot_v4.7.2-stable_linux.x86_64" bash tests/run_all.sh

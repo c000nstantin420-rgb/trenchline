@@ -1,11 +1,14 @@
 extends RefCounted
 ## Data.gd — static definitions for Trenchline (all balance numbers live here).
 
+const MapDefs = preload("res://scripts/mapdefs.gd")
+
 const TS := 32
-const MAPW := 256
-const MAPH := 256
-const MAP_PX := 8192.0
 const SEED := 2027
+# Runtime map dimensions (changed by set_map when a map is selected/generated).
+static var MAPW: int = 512
+static var MAPH: int = 384
+static var MAP_PX: float = 16384.0
 
 # --- ground ids
 const G_GRASS := 0
@@ -106,12 +109,12 @@ const TRACK_HIT_CHANCE := 0.2
 const IMMOB_TIME := 30.0
 const AI_NAMES := ["Easy", "Normal", "Hard"]
 static var AI_LEVEL: int = 1
-const MAPS := ["valley", "river", "city"]
-const MAP_NAMES := ["VALLEY", "RIVER", "CITY"]
+const MAPS := ["giant", "valley", "river", "city"]
+const MAP_NAMES := ["GIANT FRONT", "VALLEY", "RIVER", "CITY"]
 const MODES := ["skirmish", "mission_river", "mission_town", "mission_stand"]
 const MODE_NAMES := ["SKIRMISH", "MISSION: CROSSING", "MISSION: ALDENHOF", "MISSION: LAST STAND"]
 const MODE_MAPS := ["valley", "river", "city", "valley"]
-static var MAP_ID: String = "valley"
+static var MAP_ID: String = "giant"
 static var MAP_SEED: int = 0
 static var MODE: String = "skirmish"
 static var START_RES: int = 1
@@ -121,6 +124,23 @@ static var RES_SCALE: float = 1.0
 
 static func unit_cap() -> int:
 	return int(CAP_SET)
+
+
+static func set_map(id: String) -> void:
+	var key: String = id if MapDefs.MAPS.has(id) else "valley"
+	MAP_ID = key
+	var m: Dictionary = MapDefs.MAPS[key]
+	MAPW = int(m["w"])
+	MAPH = int(m["h"])
+	MAP_PX = float(MAPW * TS)
+
+
+static func map_px() -> Vector2:
+	return Vector2(float(MAPW * TS), float(MAPH * TS))
+
+
+static func map_center() -> Vector2:
+	return map_px() * 0.5
 
 
 static func mine_detect(kind: String, role: String) -> float:
@@ -314,6 +334,18 @@ const BUILDINGS := {
 		"fuel_cap": 0.0, "ammo_cap": 0.0, "source": false, "capture": 0.0,
 		"income": {}, "cost": {"fuel": 60.0, "ammo": 140.0, "men": 0.0},
 		"build_time": 16.0, "garrison": true, "buildable": true,
+	},
+	"refinery": {
+		"name": "Refinery", "w": 3, "h": 3, "hp": 650.0, "vision": 260.0,
+		"fuel_cap": 0.0, "ammo_cap": 0.0, "source": false, "capture": 12.0,
+		"income": {"fuel": 5.0}, "cost": {"fuel": 0.0, "ammo": 0.0, "men": 0.0},
+		"build_time": 0.0, "garrison": false,
+	},
+	"airfield": {
+		"name": "Airfield", "w": 4, "h": 3, "hp": 900.0, "vision": 300.0,
+		"fuel_cap": 0.0, "ammo_cap": 0.0, "source": false, "capture": 20.0,
+		"income": {}, "cost": {"fuel": 0.0, "ammo": 0.0, "men": 0.0},
+		"build_time": 0.0, "garrison": false,
 	},
 }
 

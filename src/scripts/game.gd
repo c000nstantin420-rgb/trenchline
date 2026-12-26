@@ -1,4 +1,5 @@
 extends Node2D
+const EventBusScript = preload("res://scripts/event_bus.gd")
 ## Game.gd — root controller: simulation, combat, logistics, camera, input.
 
 const Data = preload("res://scripts/data.gd")
@@ -107,6 +108,9 @@ var ai_enabled: bool = true
 var _menu_help: bool = false
 var _web_t: float = 0.0
 var view3d = null
+var bus = null
+var mods: Dictionary = {}
+var mod_order: Array = []
 var drag_now_px: Vector2 = Vector2.ZERO
 
 
@@ -118,7 +122,7 @@ func _web_status(delta: float) -> void:
 		return
 	_web_t = 0.5
 	var d: Dictionary = {
-		"v": "0.1.0", "state": state, "t": snappedf(time_s, 0.1), "units": units.size(),
+		"v": "2.0.0-alpha1", "map": str(Data.MAP_ID), "mw": int(Data.MAPW), "mh": int(Data.MAPH), "state": state, "t": snappedf(time_s, 0.1), "units": units.size(),
 		"fps": int(Engine.get_frames_per_second()), "winner": winner,
 		"vp0": snappedf(float(vp[0]), 0.1), "vp1": snappedf(float(vp[1]), 0.1),
 		"kills0": int(stats.get("kills", [0, 0])[0]), "yaw": cam_yaw, "zoom": cam_zoom, "mode": mode, "sel": sel.size(), "end_reason": end_reason, "vp": [float(vp[0]), float(vp[1])], "zones": _zones_summary(), "tut": tutorial_index(), "prog0": [float(world.zones[0]["prog"]), int(world.zones[0]["prog_team"])] if world.zones.size() > 0 else [], "pools": [int(pools[0]["fuel"]), int(pools[0]["ammo"])],
@@ -134,15 +138,18 @@ func _web_status(delta: float) -> void:
 
 
 func _ready() -> void:
+	bus = EventBusScript.new()
 	_rng.seed = 555
 	_load_settings()
+	Data.set_map(Data.MAP_ID)
 	_boot_map = Data.MAP_ID
 	_boot_seed = Data.MAP_SEED
 	camera = Camera2D.new()
 	camera.limit_left = 0
 	camera.limit_top = 0
-	camera.limit_right = int(Data.MAP_PX)
-	camera.limit_bottom = int(Data.MAP_PX)
+	var mpx0: Vector2 = Data.map_px()
+	camera.limit_right = int(mpx0.x)
+	camera.limit_bottom = int(mpx0.y)
 	camera.position_smoothing_enabled = false
 	add_child(camera)
 
@@ -179,6 +186,7 @@ func _ready() -> void:
 	ai_level = clampi(int(Data.AI_LEVEL), 0, 2)
 	ai = AiScript.new()
 	ai.setup(self, Data.OPFOR)
+	_register_mods()
 
 	get_viewport().scaling_3d_scale = clampf(float(Data.RES_SCALE), 0.5, 1.0)
 	hud = HudScript.new()
@@ -195,6 +203,27 @@ func _ready() -> void:
 		start_game()
 
 
+func _register_mods() -> void:
+	pass
+
+
+func register_mod(mname: String, m) -> void:
+	if m == null:
+		return
+	if not mods.has(mname):
+		mod_order.append(mname)
+	mods[mname] = m
+	if m.has_method("setup"):
+		m.setup(self)
+
+
+func _tick_mods(dt: float) -> void:
+	for mname in mod_order:
+		var m = mods.get(mname, null)
+		if m != null and m.has_method("tick"):
+			m.tick(dt)
+
+
 func hq_of(team: int):
 	for b in world.buildings:
 		if b.alive and b.kind == "hq" and b.team == team:
@@ -205,8 +234,8 @@ func hq_of(team: int):
 func front_point(team: int) -> Vector2:
 	var hq = hq_of(team)
 	if hq == null:
-		return Vector2(Data.MAP_PX * 0.5, Data.MAP_PX * 0.5)
-	return hq.position.lerp(Vector2(72.0 * TS, 64.0 * TS), 0.6)
+		return Data.map_center()
+	return hq.position.lerp(world.center(), 0.6)
 
 
 func start_game() -> void:
@@ -262,7 +291,7 @@ func restart() -> void:
 
 
 func _spawn_start(team: int, hq) -> void:
-	var dir: Vector2 = (Vector2(Data.MAP_PX * 0.5, Data.MAP_PX * 0.5) - hq.position).normalized()
+	var dir: Vector2 = (Data.map_center() - hq.position).normalized()
 	var right: Vector2 = dir.rotated(PI * 0.5)
 	var roster: Array = ["rifle", "rifle", "engineer", "tank", "ifv", "howitzer", "truck"]
 	for i in roster.size():
@@ -329,11 +358,11 @@ func _load_settings() -> void:
 	if cf.load("user://settings.cfg") != OK:
 		# first launch: start on Easy so new players are not rushed
 		Data.AI_LEVEL = 0
+		Data.set_map(Data.MAP_ID)
 		return
 	Data.AI_LEVEL = clampi(int(cf.get_value("game", "ai", 0)), 0, 2)
 	var mid: String = str(cf.get_value("game", "map", Data.MAP_ID))
-	if mid in Data.MAPS:
-		Data.MAP_ID = mid
+	Data.set_map(mid)
 	Data.MAP_SEED = int(cf.get_value("game", "seed", Data.MAP_SEED))
 	var md: String = str(cf.get_value("game", "mode", Data.MODE))
 	if md in Data.MODES:
@@ -509,6 +538,7 @@ func sim_step(dt: float) -> void:
 		_supply_tick(sdt)
 		_capture_tick(sdt)
 		zone_tick(sdt)
+	_tick_mods(dt)
 	fog.tick(self, dt)
 	_link_acc += dt
 	if _link_acc >= 1.0:
@@ -536,7 +566,8 @@ func _build_sgrid() -> void:
 	for sd in soldiers:
 		if not sd.alive:
 			continue
-		if sd.position.x < 0.0 or sd.position.y < 0.0 or sd.position.x >= Data.MAP_PX or sd.position.y >= Data.MAP_PX:
+		var mpx: Vector2 = Data.map_px()
+		if sd.position.x < 0.0 or sd.position.y < 0.0 or sd.position.x >= mpx.x or sd.position.y >= mpx.y:
 			continue
 		var k: int = (int(sd.position.x / 256.0) + 64) * 8192 + int(sd.position.y / 256.0) + 64
 		if not _sgrid.has(k):
@@ -1190,9 +1221,9 @@ func _prod_tick(dt: float) -> void:
 			if q.is_empty():
 				prod_timer[t] = 0.0
 			var hq = hq_of(t)
-			var pos: Vector2 = Vector2(Data.MAP_PX * 0.5, Data.MAP_PX * 0.5)
+			var pos: Vector2 = Data.map_center()
 			if hq != null:
-				var dir: Vector2 = (Vector2(Data.MAP_PX * 0.5, Data.MAP_PX * 0.5) - hq.position).normalized()
+				var dir: Vector2 = (Data.map_center() - hq.position).normalized()
 				pos = world.nearest_free_point(hq.position + dir * float(_rng.randf_range(150.0, 230.0)) + dir.rotated(PI * 0.5) * float(_rng.randf_range(-90.0, 90.0)))
 			var u = spawn_unit(id, t, pos)
 			stats["built"][t] += 1
@@ -1202,7 +1233,7 @@ func _prod_tick(dt: float) -> void:
 				notify(str(Data.UNITS[id]["name"]) + " ready", Color(0.6, 0.9, 1.0))
 				audio.play("capture", Vector2.ZERO, -6.0)
 				if u.kind in ["rifle", "tank", "ifv", "engineer"]:
-					u.order_move(world.nearest_free_point(pos + (Vector2(Data.MAP_PX * 0.5, Data.MAP_PX * 0.5) - hq.position).normalized() * 120.0))
+					u.order_move(world.nearest_free_point(pos + (Data.map_center() - hq.position).normalized() * 120.0))
 
 
 func queue_build(team: int, id: String, silent: bool = false) -> bool:
@@ -2034,7 +2065,8 @@ func _ghost_clear() -> void:
 
 
 func jump_camera(pos: Vector2) -> void:
-	cam_target = Vector2(clampf(pos.x, 0.0, Data.MAP_PX), clampf(pos.y, 0.0, Data.MAP_PX))
+	var mpx2: Vector2 = Data.map_px()
+	cam_target = Vector2(clampf(pos.x, 0.0, mpx2.x), clampf(pos.y, 0.0, mpx2.y))
 
 
 func _mode_click_press(pos: Vector2) -> void:
@@ -2322,8 +2354,9 @@ func zoom_camera(f: float) -> void:
 
 
 func _clamp_cam() -> void:
-	cam_target.x = clampf(cam_target.x, 0.0, Data.MAP_PX)
-	cam_target.y = clampf(cam_target.y, 0.0, Data.MAP_PX)
+	var mpx3: Vector2 = Data.map_px()
+	cam_target.x = clampf(cam_target.x, 0.0, mpx3.x)
+	cam_target.y = clampf(cam_target.y, 0.0, mpx3.y)
 
 
 func _pan_px(d: Vector2) -> Vector2:

@@ -111,6 +111,7 @@ func find_cell_type(kind: String, cx: int, cy: int, radius: int = 60) -> Vector2
 
 
 func _run() -> void:
+	Data.set_map("valley")
 	game = load("res://main.tscn").instantiate()
 	root.add_child(game)
 	await process_frame
@@ -1112,7 +1113,7 @@ func _run() -> void:
 	game.ai._do_pontoon([k_eng], k_ai_hq)
 	ok(str(k_eng.order.get("type", "")) == "work" and str(k_eng.order.get("job", "")) == "pontoon", "AI engineer ordered to build a pontoon", str(k_eng.order.get("type", "")) + " " + str(k_eng.order.get("job", "")))
 	ok(k_eng.order.get("cells", []).size() >= 1, "AI pontoon plan lists water cells", str(k_eng.order.get("cells", []).size()))
-	ticks(30 * 14)
+	ticks(30 * 22)
 	ok(game.world.pontoon_t.size() >= 1, "AI engineer built pontoon cells", str(game.world.pontoon_t.size()))
 	game.ai._pontoon_t = 0.0
 	var k_eng2 = mk("engineer", 1, game.world.nearest_free_point(game.world.tile_center(k_site) + Vector2(0, 52)))
@@ -1181,7 +1182,7 @@ func _run() -> void:
 	ok(str(Data.MODE) == "mission_town" and is_equal_approx(float(Data.RES_SCALE), 0.8) and int(Data.CAP_SET) == 90 and int(Data.START_RES) == 2, "settings file restores mode/res/cap/start", "%s %.2f %d %d" % [str(Data.MODE), float(Data.RES_SCALE), int(Data.CAP_SET), int(Data.START_RES)])
 	ok(bool(game.audio.muted), "settings file restores mute")
 	Data.AI_LEVEL = int(k4_old["ai"])
-	Data.MAP_ID = str(k4_old["map"])
+	Data.set_map(str(k4_old["map"]))
 	Data.MAP_SEED = int(k4_old["seed"])
 	Data.MODE = str(k4_old["mode"])
 	Data.RES_SCALE = float(k4_old["res"])

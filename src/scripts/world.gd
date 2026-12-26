@@ -5,10 +5,12 @@ const Data = preload("res://scripts/data.gd")
 const Art = preload("res://scripts/art.gd")
 const BuildingScript = preload("res://scripts/building.gd")
 
+const MapDefs = preload("res://scripts/mapdefs.gd")
 const TS := 32
-const MAPW := Data.MAPW
-const MAPH := Data.MAPH
-const N := Data.MAPW * Data.MAPH
+# Runtime dimensions (updated by _apply_dims / Data.set_map); never parse-time consts.
+var MAPW: int = 256
+var MAPH: int = 256
+var N: int = 65536
 
 var ground: PackedByteArray = PackedByteArray()
 var elev: PackedByteArray = PackedByteArray()
@@ -28,6 +30,7 @@ var pontoon_t: Dictionary = {}
 var pontoon_team: Dictionary = {}
 var towns: Array = []
 var zones: Array = []
+var checkpoint_slots: Array = []
 var astar := AStarGrid2D.new()
 var astar_veh := AStarGrid2D.new()
 var base_layer := TileMapLayer.new()
@@ -40,18 +43,30 @@ const G_TILE := ["grass", "field", "forest", "town", "road", "water", "mud"]
 
 
 func _init() -> void:
-	ground.resize(N)
-	elev.resize(N)
-	elev.fill(0)
-	strct.resize(N)
-	scorch.resize(N)
-	solid.resize(N)
-	bi.resize(N)
-	ground.fill(0)
-	strct.fill(0)
-	scorch.fill(0)
-	solid.fill(0)
-	bi.fill(0)
+	_apply_dims()
+
+
+func _apply_dims() -> void:
+	MAPW = int(Data.MAPW)
+	MAPH = int(Data.MAPH)
+	N = MAPW * MAPH
+	if ground.size() != N:
+		ground.resize(N)
+		elev.resize(N)
+		strct.resize(N)
+		scorch.resize(N)
+		solid.resize(N)
+		bi.resize(N)
+		ground.fill(0)
+		elev.fill(0)
+		strct.fill(Data.S_NONE)
+		scorch.fill(0)
+		solid.fill(0)
+		bi.fill(0)
+	if astar.region.size != Vector2i(MAPW, MAPH):
+		astar.region = Rect2i(0, 0, MAPW, MAPH)
+		astar_veh.region = Rect2i(0, 0, MAPW, MAPH)
+		_setup_astar()
 
 
 func build() -> void:
@@ -135,7 +150,7 @@ func _hill_blob(cx: int, cy: int, r: int) -> void:
 			var d: float = sqrt(dx * dx + dy * dy)
 			if d > rf:
 				continue
-			var lvl: int = 1 + int(round((1.0 - d / rf) * 3.1))
+			var lvl: int = 1 + int(round((1.0 - d / rf) * (float(Data.ELEV_MAX - 1) + 0.1)))
 			lvl = clampi(lvl, 1, Data.ELEV_MAX)
 			var i: int = idx(x, y)
 			var g: int = ground[i]
@@ -664,13 +679,44 @@ func capture_building(b: BuildingScript, team: int) -> void:
 
 # ------------------------------------------------------------ generation
 
-func _sc(v: float) -> int:
+func _sx(v: float) -> int:
 	return int(round(v * float(MAPW) / 192.0))
+
+
+func _sy(v: float) -> int:
+	return int(round(v * float(MAPH) / 192.0))
+
+
+func _sc(v: float) -> int:
+	# radii / sizes in tiles (geometric mean scale so circles stay circular at equal density)
+	return int(round(v * sqrt(float(MAPW) * float(MAPH)) / 192.0))
+
+
+func center() -> Vector2:
+	return Vector2(float(MAPW) * float(TS) * 0.5, float(MAPH) * float(TS) * 0.5)
+
+
+func _build_checkpoints(n: int, a: Vector2i, b: Vector2i) -> void:
+	checkpoint_slots.clear()
+	var pa: Vector2 = tile_center(a)
+	var pb: Vector2 = tile_center(b)
+	var d: Vector2 = pb - pa
+	var side: Vector2 = Vector2(-d.y, d.x).normalized()
+	for i in n:
+		var t: float = (float(i) + 0.7) / float(n)
+		var off: float = (30.0 + 22.0 * float(i % 3)) * (1.0 if i % 2 == 0 else -1.0)
+		var p: Vector2 = pa + d * t + side * off
+		p.x = clampf(p.x, float(TS) * 3.0, float(MAPW - 3) * float(TS))
+		p.y = clampf(p.y, float(TS) * 3.0, float(MAPH - 3) * float(TS))
+		checkpoint_slots.append(nearest_free_point(p))
 
 
 func generate(map_id_: String = "valley", map_seed_: int = 0) -> void:
 	map_id = map_id_
 	map_seed = map_seed_
+	if MapDefs.MAPS.has(map_id):
+		Data.set_map(map_id)
+	_apply_dims()
 	_rng.seed = Data.SEED if map_seed_ == 0 else int(map_seed_)
 	mines.clear()
 	mines_seen.clear()
@@ -684,79 +730,83 @@ func generate(map_id_: String = "valley", map_seed_: int = 0) -> void:
 	towns.clear()
 	zones.clear()
 	buildings.clear()
+	checkpoint_slots.clear()
+	var md: Dictionary = MapDefs.get_def(map_id)
+	var cnt: Dictionary = md.get("counts", {})
+	var area_f: float = float(MAPW * MAPH) / (256.0 * 256.0)
 	var k: float = float(MAPW) / 192.0
 
-	# fields and mud patches (denser on the larger map)
-	for i in 84:
+	# fields and mud patches
+	for i in int(cnt.get("fields", 84)):
 		_blob(_rng.randi_range(8, MAPW - 8), _rng.randi_range(8, MAPH - 8), _rng.randi_range(_sc(5), _sc(12)), Data.G_FIELD)
-	for i in 30:
+	for i in int(cnt.get("mud", 30)):
 		_blob(_rng.randi_range(6, MAPW - 6), _rng.randi_range(6, MAPH - 6), _rng.randi_range(2, _sc(5)), Data.G_MUD)
 
 	# river down the middle
 	var river_half: int = 4 if map_id == "river" else 2
 	for y in MAPH:
-		var rivx: int = _sc(92.0) + int(k * (9.0 * sin(float(y) / k * 0.07) + 3.0 * sin(float(y) / k * 0.21)))
+		var rivx: int = _sx(92.0) + int(k * (9.0 * sin(float(y) / k * 0.07) + 3.0 * sin(float(y) / k * 0.21)))
 		for dx in range(-river_half, river_half + 1):
 			if in_bounds(rivx + dx, y):
 				ground[idx(rivx + dx, y)] = Data.G_WATER
 
 	# forests, away from bases, towns and the river
 	var town_spots: Array = [[118.0, 100.0, 22.0], [54.0, 148.0, 17.0], [62.0, 58.0, 16.0]]
-	for i in (48 if map_id == "city" else 92):
+	for i in int(cnt.get("forest", 92)):
 		var fx: int = _rng.randi_range(6, MAPW - 6)
 		var fy: int = _rng.randi_range(6, MAPH - 6)
-		var bad: bool = _dist(fx, fy, _sc(12), _sc(142)) < _sc(16) or _dist(fx, fy, _sc(180), _sc(28)) < _sc(16)
+		var bad: bool = _dist(fx, fy, _sx(12), _sy(142)) < _sc(16) or _dist(fx, fy, _sx(180), _sy(28)) < _sc(16)
 		for ts in town_spots:
-			if _dist(fx, fy, _sc(float(ts[0])), _sc(float(ts[1]))) < _sc(float(ts[2])) + 2:
+			if _dist(fx, fy, _sx(float(ts[0])), _sy(float(ts[1]))) < _sc(float(ts[2])) + 2:
 				bad = true
 		if bad:
 			continue
-		if absf(float(fx) - (float(_sc(92.0)) + k * 9.0 * sin(float(fy) / k * 0.07))) < 11.0 * k:
+		if absf(float(fx) - (float(_sx(92.0)) + k * 9.0 * sin(float(fy) / k * 0.07))) < 11.0 * k:
 			continue
 		_blob(fx, fy, _rng.randi_range(_sc(3), _sc(8)), Data.G_FOREST)
 
 	# three towns
-	_blob(_sc(118), _sc(100), _sc(22) if map_id == "city" else _sc(16), Data.G_TOWN)
-	_blob(_sc(54), _sc(148), _sc(12), Data.G_TOWN)
-	_blob(_sc(62), _sc(58), _sc(12), Data.G_TOWN)
+	_blob(_sx(118), _sy(100), _sc(22) if map_id == "city" else _sc(16), Data.G_TOWN)
+	_blob(_sx(54), _sy(148), _sc(12), Data.G_TOWN)
+	_blob(_sx(62), _sy(58), _sc(12), Data.G_TOWN)
 
 	# roads (bridges are built automatically where roads cross water)
-	_road_h(_sc(100), _sc(4), _sc(188))
-	_road_h(_sc(52), _sc(4), _sc(188))
-	_road_h(_sc(148), _sc(20), _sc(150))
-	_road_h(_sc(58), _sc(44), _sc(100))
-	_road_v(_sc(118), _sc(88), _sc(150))
-	_road_v(_sc(54), _sc(100), _sc(150))
-	_road_v(_sc(62), _sc(42), _sc(142))
-	_road_v(_sc(12), _sc(52), _sc(146))
-	_road_v(_sc(180), _sc(28), _sc(52))
+	_road_h(_sy(100), _sx(4), _sx(188))
+	_road_h(_sy(52), _sx(4), _sx(188))
+	_road_h(_sy(148), _sx(20), _sx(150))
+	_road_h(_sy(58), _sx(44), _sx(100))
+	_road_v(_sx(118), _sy(88), _sy(150))
+	_road_v(_sx(54), _sy(100), _sy(150))
+	_road_v(_sx(62), _sy(42), _sy(142))
+	_road_v(_sx(12), _sy(52), _sy(146))
+	_road_v(_sx(180), _sy(28), _sy(52))
 
 	# bases cleared (smaller clearing so the surroundings stay interesting) + fields around them
-	_clear_circle(_sc(12), _sc(142), _sc(8))
-	_clear_circle(_sc(180), _sc(28), _sc(8))
+	_clear_circle(_sx(12), _sy(142), _sc(8))
+	_clear_circle(_sx(180), _sy(28), _sc(8))
 	for bk2 in [[12, 142], [180, 28]]:
 		for ai2 in 6:
 			var ang2: float = float(ai2) / 6.0 * TAU + 0.4
-			var bx: int = _sc(float(bk2[0])) + int(cos(ang2) * float(_sc(15)))
-			var by: int = _sc(float(bk2[1])) + int(sin(ang2) * float(_sc(15)))
+			var bx: int = _sx(float(bk2[0])) + int(cos(ang2) * float(_sc(15)))
+			var by: int = _sy(float(bk2[1])) + int(sin(ang2) * float(_sc(15)))
 			_blob(bx, by, _sc(3), Data.G_FIELD)
 
 	# high ground (hills): vision + sniper range bonus
-	for i in 16:
+	for i in int(cnt.get("hills", 16)):
 		var hx: int = _rng.randi_range(8, MAPW - 8)
 		var hy: int = _rng.randi_range(8, MAPH - 8)
-		if _dist(hx, hy, _sc(12), _sc(142)) < _sc(16) or _dist(hx, hy, _sc(180), _sc(28)) < _sc(16):
+		if _dist(hx, hy, _sx(12), _sy(142)) < _sc(16) or _dist(hx, hy, _sx(180), _sy(28)) < _sc(16):
 			continue
 		_hill_blob(hx, hy, _rng.randi_range(_sc(4), _sc(8)))
 
 	# planned rail runs; corridor is flattened and cleared BEFORE painting
 	var rails: Array = [
-		[_sc(10) + 4, _sc(142), _sc(24), _sc(142)],
-		[_sc(24), _sc(142), _sc(24), _sc(94)],
-		[_sc(24), _sc(94), _sc(39), _sc(94)],
-		[_sc(177), _sc(28), _sc(158), _sc(28)],
-		[_sc(158), _sc(28), _sc(158), _sc(58)],
-		[_sc(158), _sc(58), _sc(153), _sc(58)],
+		[_sx(10.0) + 4, _sy(142), _sx(24), _sy(142)],
+		[_sx(24), _sy(142), _sx(24), _sy(94)],
+		[_sx(24), _sy(94), _sx(39), _sy(94)],
+		[_sx(177), _sy(28), _sx(158), _sy(28)],
+		[_sx(158), _sy(28), _sx(158), _sy(58)],
+		[_sx(158), _sy(58), _sx(153), _sy(58)],
 	]
 	var rail_cells: Array = []
 	for seg in rails:
@@ -786,43 +836,47 @@ func generate(map_id_: String = "valley", map_seed_: int = 0) -> void:
 		_force_rail(c)
 
 	# HQs
-	add_building("hq", _sc(10), _sc(140), Data.NATO)
-	add_building("hq", _sc(178), _sc(26), Data.OPFOR)
+	add_building("hq", _sx(10), _sy(140), Data.NATO)
+	add_building("hq", _sx(178), _sy(26), Data.OPFOR)
 
-	# strategic buildings
-	for o in [[26, 122], [18, 108], [34, 134], [44, 164], [148, 74], [158, 62], [142, 86], [166, 70], [70, 122], [96, 74], [126, 70], [138, 130]]:
-		_place("oil", _sc(float(o[0])), _sc(float(o[1])), -1)
-	for fc in [[32, 118], [60, 84], [156, 60], [132, 72], [48, 62], [112, 122]]:
-		_place("factory", _sc(float(fc[0])), _sc(float(fc[1])), -1)
-	for st in [[40, 93], [150, 57], [70, 152], [132, 104], [88, 116], [96, 62]]:
-		_place("station", _sc(float(st[0])), _sc(float(st[1])), -1)
-	for bk in [[72, 48], [92, 48], [88, 104], [104, 104], [68, 144], [88, 144], [58, 64], [78, 64], [56, 52], [80, 52]]:
-		_place("bunker", _sc(float(bk[0])), _sc(float(bk[1])), -1)
+	# strategic buildings (counts scale with map area; classic lists keep the exact old count)
+	_place_many("oil", [[26, 122], [18, 108], [34, 134], [44, 164], [148, 74], [158, 62], [142, 86], [166, 70], [70, 122], [96, 74], [126, 70], [138, 130]], int(cnt.get("oil", 12)))
+	_place_many("factory", [[32, 118], [60, 84], [156, 60], [132, 72], [48, 62], [112, 122]], int(cnt.get("factory", 6)))
+	_place_many("station", [[40, 93], [150, 57], [70, 152], [132, 104], [88, 116], [96, 62]], int(cnt.get("station", 6)))
+	_place_many("bunker", [[72, 48], [92, 48], [88, 104], [104, 104], [68, 144], [88, 144], [58, 64], [78, 64], [56, 52], [80, 52]], int(cnt.get("bunker", 10)))
+	_place_many("refinery", [[22, 116], [160, 56], [58, 80], [150, 132]], int(cnt.get("refinery", 0)))
+	_place_many("airfield", [[14, 126], [176, 42], [96, 152]], int(cnt.get("airfield", 0)))
 
 	# towns: houses claim the town
-	_town(0, "ALDENHOF", _sc(118), _sc(100), _sc(22) if map_id == "city" else _sc(16), int(round((34.0 if map_id == "city" else 16.0) * 1.5)))
-	_town(1, "STEINBACH", _sc(54), _sc(148), _sc(12), int(round(10.0 * 1.5)))
-	_town(2, "NEUDORF", _sc(62), _sc(58), _sc(12), int(round(10.0 * 1.5)))
+	_town(0, "ALDENHOF", _sx(118), _sy(100), _sc(22) if map_id == "city" else _sc(16), int(round((34.0 if map_id == "city" else 16.0) * 1.5 * area_f)))
+	_town(1, "STEINBACH", _sx(54), _sy(148), _sc(12), int(round(10.0 * 1.5 * area_f)))
+	_town(2, "NEUDORF", _sx(62), _sy(58), _sc(12), int(round(10.0 * 1.5 * area_f)))
 
 	# connected trench lines guarding town approaches (no loose single blocks)
-	_place_trench_segment(_sc(104), _sc(112), _sc(132), _sc(112))
-	_place_trench_segment(_sc(46), _sc(158), _sc(64), _sc(158))
-	_place_trench_segment(_sc(52), _sc(66), _sc(72), _sc(66))
-	_place_trench_segment(_sc(150), _sc(88), _sc(168), _sc(88))
+	_place_trench_segment(_sx(104), _sy(112), _sx(132), _sy(112))
+	_place_trench_segment(_sx(46), _sy(158), _sx(64), _sy(158))
+	_place_trench_segment(_sx(52), _sy(66), _sx(72), _sy(66))
+	_place_trench_segment(_sx(150), _sy(88), _sx(168), _sy(88))
+	if map_id == "giant":
+		_place_trench_segment(_sx(84), _sy(58), _sx(104), _sy(58))
+		_place_trench_segment(_sx(128), _sy(132), _sx(148), _sy(132))
+		_place_trench_segment(_sx(64), _sy(102), _sx(84), _sy(102))
+		_place_trench_segment(_sx(116), _sy(40), _sx(136), _sy(40))
+		_place_trench_segment(_sx(96), _sy(84), _sx(112), _sy(84))
 
 	# river map: the southern crossing is washed out, only the northern bridges remain
 	if map_id == "river":
 		for y in MAPH:
 			for x in MAPW:
-				if strct[idx(x, y)] == Data.S_BRIDGE and absi(y - _sc(148)) <= 4:
+				if strct[idx(x, y)] == Data.S_BRIDGE and absi(y - _sy(148)) <= 4:
 					strct[idx(x, y)] = Data.S_NONE
 		_sync_all()
 		paint()
 
 	# guarantee HQ-to-HQ connectivity
-	if astar.get_id_path(Vector2i(_sc(12), _sc(142)), Vector2i(_sc(180), _sc(28))).is_empty():
-		for x in range(_sc(14), _sc(178)):
-			var cy: int = int(lerpf(float(_sc(142)), float(_sc(28)), float(x - _sc(14)) / float(_sc(164))))
+	if astar.get_id_path(Vector2i(_sx(12), _sy(142)), Vector2i(_sx(180), _sy(28))).is_empty():
+		for x in range(_sx(14), _sx(178)):
+			var cy: int = int(lerpf(float(_sy(142)), float(_sy(28)), float(x - _sx(14)) / float(_sx(164))))
 			for dy in range(-2, 3):
 				if in_bounds(x, cy + dy):
 					var i2: int = idx(x, cy + dy)
@@ -832,6 +886,8 @@ func generate(map_id_: String = "valley", map_seed_: int = 0) -> void:
 		paint()
 
 	_build_zones()
+	if int(md.get("checkpoints", 0)) > 0:
+		_build_checkpoints(int(md["checkpoints"]), Vector2i(_sx(12), _sy(142)), Vector2i(_sx(180), _sy(28)))
 
 
 func _place_trench_segment(x0: int, y0: int, x1: int, y1: int) -> void:
@@ -859,6 +915,29 @@ func _place_trench_segment(x0: int, y0: int, x1: int, y1: int) -> void:
 		for c2 in best:
 			set_trench(c2.x, c2.y)
 
+func _zone_open_point(pos: Vector2) -> Vector2:
+	# zone centre on open ground where both foot and vehicles can stand
+	var c: Vector2i = cell_of(pos)
+	for r in range(1, 10):
+		for dy in range(-r, r + 1):
+			for dx in range(-r, r + 1):
+				if absi(dx) != r and absi(dy) != r:
+					continue
+				var nx: int = c.x + dx
+				var ny: int = c.y + dy
+				if not in_bounds(nx, ny):
+					continue
+				var i: int = ny * MAPW + nx
+				if solid[i] != 0 or bi[i] != 0:
+					continue
+				if ground[i] in [Data.G_WATER, Data.G_FOREST]:
+					continue
+				if strct[i] != Data.S_NONE and strct[i] != Data.S_TRENCH and strct[i] != Data.S_BRIDGE and strct[i] != Data.S_PONTOON:
+					continue
+				return tile_center(Vector2i(nx, ny))
+	return nearest_free_point(pos)
+
+
 func _build_zones() -> void:
 	zones.clear()
 	var groups: Array = [[], [], []]
@@ -880,6 +959,13 @@ func _build_zones() -> void:
 	for ti in towns.size():
 		var t: Dictionary = towns[ti]
 		zones.append({"id": zones.size(), "name": str(t["name"]), "center": tile_center(Vector2i(int(t["cx"]), int(t["cy"]))), "radius": maxf(320.0, float(int(t["r"])) * float(TS) * 0.85), "key": ti == 0, "owner": -1, "prog": 0.0, "prog_team": -1})
+	if map_id == "giant":
+		var ri: int = 0
+		for b in buildings:
+			if b.kind == "refinery":
+				ri += 1
+				var rc: Vector2 = _zone_open_point(b.position)
+				zones.append({"id": zones.size(), "name": "REFINERY %d" % ri, "center": rc, "radius": 300.0, "key": false, "owner": -1, "prog": 0.0, "prog_team": -1})
 
 func _town(ti: int, tname: String, cx: int, cy: int, r: int, n_houses: int) -> void:
 	var t: Dictionary = {"id": ti, "name": tname, "cx": cx, "cy": cy, "r": r, "houses": []}
@@ -991,6 +1077,20 @@ func _force_rail(c: Vector2i) -> void:
 		return
 	strct[i] = Data.S_RAIL
 	_redraw_over(c.x, c.y)
+
+
+func _place_many(kind: String, spots: Array, count: int) -> void:
+	if count <= 0:
+		return
+	var n: int = spots.size()
+	for i in count:
+		var sp: Array = spots[i % n]
+		var dx: int = 0
+		var dy: int = 0
+		if i >= n:
+			dx = _rng.randi_range(-12, 12)
+			dy = _rng.randi_range(-10, 10)
+		_place(kind, _sx(float(sp[0])) + dx, _sy(float(sp[1])) + dy, -1)
 
 
 func _place(kind: String, cx: int, cy: int, team: int) -> BuildingScript:

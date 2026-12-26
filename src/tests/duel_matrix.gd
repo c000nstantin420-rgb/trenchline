@@ -6,7 +6,7 @@ func _initialize() -> void:
 	call_deferred("_run")
 
 func _run() -> void:
-	Data.MAP_ID = "valley"
+	Data.set_map("valley")
 	Data.MAP_SEED = 0
 	Data.MODE = "skirmish"
 	Data.AI_LEVEL = 0

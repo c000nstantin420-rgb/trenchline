@@ -299,7 +299,7 @@ func _do_drones(own: Array, hq) -> void:
 	for u in own:
 		if u.kind == "recon" and str(u.order.get("type", "idle")) == "idle":
 			var p: Vector2 = front + Vector2(_rng.randf_range(-260, 260), _rng.randf_range(-260, 260))
-			u.order_move(game.world.nearest_free_point(Vector2(clampf(p.x, 100.0, Data.MAP_PX - 100.0), clampf(p.y, 100.0, Data.MAP_PX - 100.0))))
+			u.order_move(game.world.nearest_free_point(Vector2(clampf(p.x, 100.0, Data.map_px().x - 100.0), clampf(p.y, 100.0, Data.map_px().y - 100.0))))
 	_fpv_t -= 1.5
 	if _fpv_t <= 0.0:
 		_fpv_t = 16.0
@@ -525,8 +525,12 @@ func _do_pontoon(own: Array, hq) -> void:
 		x += 1
 	if cells.is_empty():
 		return
+	# build from the bank the engineer is actually standing on (otherwise the first
+	# cell's work point is on the far bank and the engineer can never reach it)
 	for u in own:
 		if u.kind == "engineer" and str(u.order.get("type", "idle")) in ["idle", "hold"]:
+			if w.tile_center(cells[cells.size() - 1]).distance_to(u.position) < w.tile_center(cells[0]).distance_to(u.position):
+				cells.reverse()
 			u.order_work("pontoon", cells)
 			return
 

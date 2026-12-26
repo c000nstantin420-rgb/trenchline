@@ -82,15 +82,21 @@ class Minimap extends Control:
 		var g = hud.game
 		var w: float = size.x
 		var h: float = size.y
-		draw_rect(Rect2(0, 0, w, h), Color(0.04, 0.05, 0.06, 0.96))
+		draw_rect(Rect2(0, 0, w, h), Color(0.03, 0.04, 0.05, 0.96))
 		if g == null:
 			return
+		var mr: Rect2 = hud._mm_rect()
+		var ox: float = mr.position.x
+		var oy: float = mr.position.y
+		var rw: float = mr.size.x
+		var rh: float = mr.size.y
 		if hud.terrain_tex != null:
-			draw_texture_rect(hud.terrain_tex, Rect2(0, 0, w, h), false, Color(1.45, 1.45, 1.45, 1.0))
+			draw_texture_rect(hud.terrain_tex, mr, false, Color(1.45, 1.45, 1.45, 1.0))
 		if g.fog != null and g.fog.mini_tex != null:
-			draw_texture_rect(g.fog.mini_tex, Rect2(0, 0, w, h), false)
-		var sx: float = w / Data.MAP_PX
-		var sy: float = h / Data.MAP_PX
+			draw_texture_rect(g.fog.mini_tex, mr, false)
+		var mpx: Vector2 = Data.map_px()
+		var sx: float = rw / mpx.x
+		var sy: float = rh / mpx.y
 		for b in g.world.buildings:
 			if not b.alive:
 				continue
@@ -100,26 +106,26 @@ class Minimap extends Control:
 			if b.team < 0 and not g.fog.explored_at(0, cc):
 				continue
 			var col: Color = Data.TEAM_COLORS[b.team] if b.team >= 0 else Color(0.62, 0.62, 0.58)
-			draw_rect(Rect2(b.position.x * sx - 3.0, b.position.y * sy - 3.0, 6.0, 6.0), col.darkened(0.1))
+			draw_rect(Rect2(ox + b.position.x * sx - 3.0, oy + b.position.y * sy - 3.0, 6.0, 6.0), col.darkened(0.1))
 		for z in g.world.zones:
 			var zc: Vector2 = z["center"]
 			var zr: float = float(z["radius"]) * sx
 			var zo: int = int(z["owner"])
 			var zcol: Color = Color(0.62, 0.66, 0.7, 0.85) if zo < 0 else (Color(0.3, 0.9, 0.5, 0.95) if zo == 0 else Color(1.0, 0.42, 0.34, 0.95))
-			draw_arc(Vector2(zc.x * sx, zc.y * sy), zr, 0.0, TAU, 20, zcol, 1.6)
+			draw_arc(Vector2(ox + zc.x * sx, oy + zc.y * sy), zr, 0.0, TAU, 20, zcol, 1.6)
 			if bool(z["key"]):
-				draw_arc(Vector2(zc.x * sx, zc.y * sy), zr + 2.0, 0.0, TAU, 20, Color(0.95, 0.85, 0.4, 0.8), 1.0)
+				draw_arc(Vector2(ox + zc.x * sx, oy + zc.y * sy), zr + 2.0, 0.0, TAU, 20, Color(0.95, 0.85, 0.4, 0.8), 1.0)
 			if float(z["prog"]) > 0.0 and int(z["prog_team"]) >= 0:
 				var zpc: Color = Color(0.5, 1.0, 0.7, 0.9) if int(z["prog_team"]) == 0 else Color(1.0, 0.5, 0.4, 0.9)
 				var zfr: float = clampf(float(z["prog"]) / Data.ZONE_CAPTURE_TIME, 0.0, 1.0)
-				draw_arc(Vector2(zc.x * sx, zc.y * sy), zr + 1.0, -PI * 0.5, -PI * 0.5 + TAU * zfr, 20, zpc, 2.4)
+				draw_arc(Vector2(ox + zc.x * sx, oy + zc.y * sy), zr + 1.0, -PI * 0.5, -PI * 0.5 + TAU * zfr, 20, zpc, 2.4)
 		for u in g.units:
 			if not u.alive:
 				continue
 			if u.team == 1 and not g.unit_visible_to(u, 0):
 				continue
 			var col2: Color = Color(0.5, 0.92, 1.0) if u.team == 0 else Color(1.0, 0.45, 0.35)
-			draw_rect(Rect2(u.position.x * sx - 1.5, u.position.y * sy - 1.5, 3.0, 3.0), col2)
+			draw_rect(Rect2(ox + u.position.x * sx - 1.5, oy + u.position.y * sy - 1.5, 3.0, 3.0), col2)
 		var now_ms: int = Time.get_ticks_msec()
 		for pg in g.pings:
 			var age: float = float(now_ms - int(pg["t"])) / 1000.0
@@ -128,12 +134,12 @@ class Minimap extends Control:
 			var pc: Color = pg["c"]
 			pc.a = clampf(1.0 - age / 2.6, 0.0, 1.0)
 			var pp: Vector2 = pg["p"]
-			draw_arc(Vector2(pp.x * sx, pp.y * sy), 2.0 + age * 5.0, 0.0, TAU, 14, pc, 1.5)
+			draw_arc(Vector2(ox + pp.x * sx, oy + pp.y * sy), 2.0 + age * 5.0, 0.0, TAU, 14, pc, 1.5)
 		var vs: Vector2 = hud.get_viewport().get_visible_rect().size
 		var half: Vector2 = vs * 0.5 / g.cam_zoom
-		var cr := Rect2((g.cam_target.x - half.x) * sx, (g.cam_target.y - half.y) * sy, half.x * 2.0 * sx, half.y * 2.0 * sy)
+		var cr := Rect2(ox + (g.cam_target.x - half.x) * sx, oy + (g.cam_target.y - half.y) * sy, half.x * 2.0 * sx, half.y * 2.0 * sy)
 		draw_rect(cr, Color(0.62, 0.94, 1.0, 0.92), false, 1.3)
-		draw_rect(Rect2(0, 0, w, h), Color(0.36, 0.64, 0.84, 0.75), false, 1.0)
+		draw_rect(mr, Color(0.36, 0.64, 0.84, 0.85), false, 1.0)
 
 	func _gui_input(event: InputEvent) -> void:
 		if event is InputEventMouseButton:
@@ -644,7 +650,7 @@ func _buildMenu() -> void:
 	var sp := Control.new()
 	sp.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	head.add_child(sp)
-	var ver := _lbl("v0.9.4 · Godot 4.7 · Web · 3D", 12, Color(0.45, 0.52, 0.58))
+	var ver := _lbl("v2.0.0-alpha1 · Giant Front", 12, Color(0.45, 0.52, 0.58))
 	ver.size_flags_vertical = Control.SIZE_SHRINK_END
 	head.add_child(ver)
 	var sub := _lbl("Modern Warfare RTS — Supply Lines · Trenches · Steel", 12, Color(0.78, 0.85, 0.9))
@@ -661,7 +667,7 @@ func _buildMenu() -> void:
 	left.add_theme_constant_override("separation", 4)
 	cols.add_child(left)
 	left.add_child(_lbl("OBJECTIVE", 14, Color(1.0, 0.82, 0.45)))
-	var lt := _lbl("256×256 map · Win at 100 VP by holding ZONES\n(bridges & towns; key zones pay more) or by\ntaking the enemy HQ.\n\n• Fuel/ammo/battery are finite — resupply at\n  depots/trucks. Fog hides enemies until your\n  units or drones spot them.\n• Engineers: trenches, bridges, mines, depots,\n  bunkers, rail, demolitions.\n• Artillery: right-click MOVES it; Attack (A) +\n  tap ground = fire mission (needs a spotter).", 10, Color(0.74, 0.81, 0.87))
+	var lt := _lbl("Battle map · Win at 100 VP by holding ZONES\n(bridges & towns; key zones pay more) or by\ntaking the enemy HQ.\n\n• Fuel/ammo/battery are finite — resupply at\n  depots/trucks. Fog hides enemies until your\n  units or drones spot them.\n• Engineers: trenches, bridges, mines, depots,\n  bunkers, rail, demolitions.\n• Artillery: right-click MOVES it; Attack (A) +\n  tap ground = fire mission (needs a spotter).", 10, Color(0.74, 0.81, 0.87))
 	left.add_child(lt)
 	var right := VBoxContainer.new()
 	right.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -937,12 +943,29 @@ func _on_build_pressed(id: String) -> void:
 		game.queue_build(0, id)
 
 
+func _mm_rect() -> Rect2:
+	if minimap == null:
+		return Rect2(0, 0, 160, 98)
+	var w: float = minimap.size.x
+	var h: float = minimap.size.y
+	var aw: float = float(Data.MAPW)
+	var ah: float = float(Data.MAPH)
+	var rw: float = w
+	var rh: float = w * ah / maxf(aw, 1.0)
+	if rh > h:
+		rh = h
+		rw = h * aw / maxf(ah, 1.0)
+	return Rect2((w - rw) * 0.5, (h - rh) * 0.5, rw, rh)
+
+
 func _minimap_jump(local_pos: Vector2) -> void:
 	if game == null or minimap == null:
 		return
-	var w: float = minimap.size.x
-	var h: float = minimap.size.y
-	var wp := Vector2(local_pos.x / w * Data.MAP_PX, local_pos.y / h * Data.MAP_PX)
+	var mr: Rect2 = _mm_rect()
+	if not mr.has_point(local_pos):
+		return
+	var mpx: Vector2 = Data.map_px()
+	var wp := Vector2(clampf((local_pos.x - mr.position.x) / mr.size.x, 0.0, 1.0) * mpx.x, clampf((local_pos.y - mr.position.y) / mr.size.y, 0.0, 1.0) * mpx.y)
 	game.jump_camera(wp)
 	game.add_ping(wp, Color(0.6, 0.95, 1.0))
 

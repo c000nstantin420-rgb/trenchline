@@ -321,6 +321,34 @@ hills, towns, bridges, drones and a logistics-hungry OPFOR commander.
   targets.
 - `soak_matrix` / earlier 2-min baseline: no early VP blowouts.
 
+## v2.0.0-alpha1 — "Giant Front" foundation (Wave 0)
+
+**Default map is now `giant` (512×384 tiles, 16384×12288 px — 3× the old 256² area).** Classic
+valley/river/city remain selectable in the menu (cycle MAP); missions keep their maps.
+- `scripts/mapdefs.gd`: per-map presets (`w`, `h`, counts for fields/mud/forest/hills/oil/factory/
+  station/bunker/refinery/airfield, checkpoint slot count). `Data.MAPW/MAPH/MAP_PX` are runtime vars
+  now (`Data.set_map(id)`, `Data.map_px()`, `Data.map_center()`); world generator uses normalized
+  design space (`_sx/_sy` per axis, `_sc` for radii) + area-scaled feature counts.
+- Giant map content (seeds 0 & 7): 273 buildings — 36 oil derricks, **4 refineries** (fuel income 5/s,
+  bombardable), 18 ammo plants, 18 rail stations, 30 bunkers, **3 airfields**, 162 town houses in
+  3 towns (large ALDENHOF radius 37 tiles, 72/45/45 houses). **10 zones** (3 bridge + 3 town +
+  4 refinery zones), **24 checkpoint slots** along the NATO–OPFOR axis, 9 trench lines, 295 rail
+  tiles (none on high ground). Elevation hills cover ~22k tiles (~11 %).
+- Rendering/scale: shader UV uniforms `map_size` (no `/256`), rectangular ground bake/hmap,
+  aspect-correct minimap projection + jump, camera limits per axis, `front_point` now uses the real
+  map centre (was a stale 192-space vector). Fog texture rebuilt from byte buffers with mipmaps
+  (no per-pixel set_pixel/resize); chunks stream lazily around the camera; enemy/neutral building
+  meshes are only created once explored. Headless giant boot **7.85 s** (was ~14 s before lazy
+  chunks/buildings); old maps byte-for-byte identical layout (mapcheck 150/150 unchanged).
+- Module host contract: `scripts/event_bus.gd` + `game.bus`, `game.register_mod(name, mod)` with
+  `setup(game)`/`tick(dt)` modules ticked from `sim_step`; frozen contract doc in the skill
+  (`references/giant-front.md`). Wave 1+ modules (economy/tech/comms/intel/links/People…) plug in here.
+- Tests: `tests/run_all.sh` runs everything; `selftest` 226, `test_mapdefs` 15, `test_bus` 7,
+  `mapcheck` 150, **`mapcheck_giant` 120** (zones ≥8, refineries ≥4, airfields ≥2, 24 checkpoints,
+  towns/houses, elevation/water, rail flat, trench components, coverage 81 %, HQ paths), duel 5/5.
+  (AI pontoon now builds from the engineer's own bank; pontoon test window 22 s.)
+- Version strings unified to `2.0.0-alpha1` (project/hud/status).
+
 ## Controls & HUD (touch-first iPad)
 - **Camera rotation**: Q/E keys, HUD `⟲ ⟳` buttons (touch), and **two-finger twist** on touch
   screens; `+ −` zoom buttons and pinch zoom; 2-finger pan unchanged. New `zoom`/`yaw` state in `__tl`.

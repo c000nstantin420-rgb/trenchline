@@ -80,13 +80,7 @@ func _ready() -> void:
 	add_child(we)
 
 	_make_terrain_mats()
-	fog_img = Image.create(Data.MAPW * 2, Data.MAPH * 2, true, Image.FORMAT_RGBA8)
-	fog_img.fill(Color(0, 0, 0, 1))
-	fog_img.generate_mipmaps()
-	fog_tex = ImageTexture.create_from_image(fog_img)
-	terrain_mat.set_shader_parameter("fog3d", fog_tex)
-	trees_mat.set_shader_parameter("fog3d", fog_tex)
-	ovl_mat.set_shader_parameter("fog3d", fog_tex)
+	_reset_fog_tex()
 
 
 # ============================================================ materials
@@ -99,6 +93,7 @@ render_mode cull_disabled, diffuse_lambert, specular_disabled;
 uniform sampler2D ground : filter_linear, repeat_disable;
 uniform sampler2D hmap : filter_linear, repeat_disable;
 uniform sampler2D fog3d : filter_linear_mipmap, repeat_disable;
+uniform vec2 map_size = vec2(256.0, 256.0);
 varying vec3 wpos;
 varying float rock;
 float h21(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
@@ -107,7 +102,7 @@ void vertex() {
 	rock = COLOR.a;
 }
 void fragment() {
-	vec2 uv = wpos.xz / 256.0;
+	vec2 uv = wpos.xz / map_size;
 	vec3 t = texture(ground, uv).rgb;
 	float n = h21(floor(wpos.xz * 10.0));
 	t *= 0.85 + 0.30 * n;
@@ -129,7 +124,7 @@ void fragment() {
 		t = mix(t, vec3(0.47, 0.49, 0.44), clamp(nw, 0.0, 1.0) * 0.30);
 	}
 	vec3 f = texture(fog3d, uv).rgb;
-	float lit = smoothstep(0.42, 0.95, textureLod(fog3d, wpos.xz / 256.0, 1.7).r);
+	float lit = smoothstep(0.42, 0.95, textureLod(fog3d, wpos.xz / map_size, 1.7).r);
 	float seen = smoothstep(0.0, 0.35, f.g);
 	float shade = mix(0.46, mix(0.80, 1.0, seen), lit);
 	ALBEDO = t * COLOR.rgb * shade;
@@ -143,11 +138,12 @@ void fragment() {
 	sh2.code = """shader_type spatial;
 render_mode cull_disabled, diffuse_lambert, specular_disabled;
 uniform sampler2D fog3d : filter_linear_mipmap, repeat_disable;
+uniform vec2 map_size = vec2(256.0, 256.0);
 varying vec3 wpos;
 void vertex() { wpos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz; }
 void fragment() {
-	vec3 f = texture(fog3d, wpos.xz / 256.0).rgb;
-	float lit = smoothstep(0.42, 0.95, textureLod(fog3d, wpos.xz / 256.0, 1.7).r);
+	vec3 f = texture(fog3d, wpos.xz / map_size).rgb;
+	float lit = smoothstep(0.42, 0.95, textureLod(fog3d, wpos.xz / map_size, 1.7).r);
 	float seen = smoothstep(0.0, 0.35, f.g);
 	float shade = mix(0.42, mix(0.72, 1.0, seen), lit);
 	ALBEDO = COLOR.rgb * shade;
@@ -162,13 +158,14 @@ void fragment() {
 render_mode cull_disabled, diffuse_lambert, specular_disabled, blend_mix;
 uniform sampler2D atlas : filter_nearest, repeat_disable;
 uniform sampler2D fog3d : filter_linear_mipmap, repeat_disable;
+uniform vec2 map_size = vec2(256.0, 256.0);
 varying vec3 wpos;
 void vertex() { wpos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz; }
 void fragment() {
 	vec4 t = texture(atlas, UV);
 	if (t.a < 0.06) { discard; }
-	vec3 f = texture(fog3d, wpos.xz / 256.0).rgb;
-	float lit = smoothstep(0.42, 0.95, textureLod(fog3d, wpos.xz / 256.0, 1.7).r);
+	vec3 f = texture(fog3d, wpos.xz / map_size).rgb;
+	float lit = smoothstep(0.42, 0.95, textureLod(fog3d, wpos.xz / map_size, 1.7).r);
 	float seen = smoothstep(0.0, 0.35, f.g);
 	float shade = mix(0.46, mix(0.80, 1.0, seen), lit);
 	ALBEDO = t.rgb * shade;
@@ -202,23 +199,43 @@ func _mat_acc(key: String, team: int) -> StandardMaterial3D:
 
 # ============================================================ terrain
 
+func _reset_fog_tex() -> void:
+	var fw: int = int(Data.MAPW)
+	var fh: int = int(Data.MAPH)
+	fog_img = Image.create(fw, fh, true, Image.FORMAT_RGBA8)
+	fog_img.fill(Color(0, 0, 0, 1))
+	fog_img.generate_mipmaps()
+	fog_tex = ImageTexture.create_from_image(fog_img)
+	terrain_mat.set_shader_parameter("fog3d", fog_tex)
+	trees_mat.set_shader_parameter("fog3d", fog_tex)
+	ovl_mat.set_shader_parameter("fog3d", fog_tex)
+
+
+func _apply_map_params() -> void:
+	var ms := Vector2(float(Data.MAPW), float(Data.MAPH))
+	terrain_mat.set_shader_parameter("map_size", ms)
+	trees_mat.set_shader_parameter("map_size", ms)
+	ovl_mat.set_shader_parameter("map_size", ms)
+
+
 func build_world() -> void:
+	_built_w = int(Data.MAPW)
+	_built_h = int(Data.MAPH)
+	_apply_map_params()
 	_bake_ground()
 	_build_hmap()
 	ovl_mat.set_shader_parameter("atlas", Art.overlay_atlas())
-	var nx: int = int(ceil(float(Data.MAPW) / float(CHUNK)))
-	var nz: int = int(ceil(float(Data.MAPH) / float(CHUNK)))
-	for cz in nz:
-		for cx in nx:
-			_build_chunk(Vector2i(cx, cz))
+	# chunks are streamed lazily around the camera in _stream_chunks (see _process)
 	_build_trees()
 	game.world.dirty_cells.clear()
 
 
 func _bake_ground() -> void:
-	var n: int = Data.MAPW
+	var mw: int = int(Data.MAPW)
+	var mh: int = int(Data.MAPH)
 	var bs: int = 2
-	var W: int = n * bs
+	var W: int = mw * bs
+	var H: int = mh * bs
 	var w = game.world
 	var pal: Array = [
 		Color(0.245, 0.315, 0.195), Color(0.42, 0.36, 0.215), Color(0.115, 0.175, 0.10),
@@ -234,16 +251,16 @@ func _bake_ground() -> void:
 	var ground: PackedByteArray = w.ground
 	var elev: PackedByteArray = w.elev
 	var road_ax := PackedByteArray()
-	road_ax.resize(n * n)
-	for y in n:
-		for x in n:
-			var i: int = y * n + x
+	road_ax.resize(mw * mh)
+	for y in mh:
+		for x in mw:
+			var i: int = y * mw + x
 			if ground[i] != road_i:
 				continue
 			var l: bool = x > 0 and ground[i - 1] == road_i
-			var r: bool = x < n - 1 and ground[i + 1] == road_i
-			var u: bool = y > 0 and ground[i - n] == road_i
-			var dn: bool = y < n - 1 and ground[i + n] == road_i
+			var r: bool = x < mw - 1 and ground[i + 1] == road_i
+			var u: bool = y > 0 and ground[i - mw] == road_i
+			var dn: bool = y < mh - 1 and ground[i + mw] == road_i
 			if (l or r) and not (u or dn):
 				road_ax[i] = 1
 			elif (u or dn) and not (l or r):
@@ -251,9 +268,9 @@ func _bake_ground() -> void:
 			elif (l or r) and (u or dn):
 				road_ax[i] = 3
 	var data := PackedByteArray()
-	data.resize(W * W * 4)
+	data.resize(W * H * 4)
 	var di: int = 0
-	for py in W:
+	for py in H:
 		for px in W:
 			var fx: float = (float(px) + 0.5) / float(bs) - 0.5
 			var fy: float = (float(py) + 0.5) / float(bs) - 0.5
@@ -261,47 +278,47 @@ func _bake_ground() -> void:
 			var y0: int = int(floor(fy))
 			var tx: float = clampf((fx - float(x0) - 0.10) / 0.80, 0.0, 1.0)
 			var ty: float = clampf((fy - float(y0) - 0.10) / 0.80, 0.0, 1.0)
-			var ix0: int = clampi(x0, 0, n - 1)
-			var ix1: int = clampi(x0 + 1, 0, n - 1)
-			var iy0: int = clampi(y0, 0, n - 1) * n
-			var iy1: int = clampi(y0 + 1, 0, n - 1) * n
+			var ix0: int = clampi(x0, 0, mw - 1)
+			var ix1: int = clampi(x0 + 1, 0, mw - 1)
+			var iy0: int = clampi(y0, 0, mh - 1) * mw
+			var iy1: int = clampi(y0 + 1, 0, mh - 1) * mw
 			var c00: Color = pal[ground[iy0 + ix0]]
 			var c10: Color = pal[ground[iy0 + ix1]]
 			var c01: Color = pal[ground[iy1 + ix0]]
 			var c11: Color = pal[ground[iy1 + ix1]]
 			var c: Color = c00.lerp(c10, tx).lerp(c01.lerp(c11, tx), ty)
-			var cx: int = clampi(int((float(px) + 0.5) / float(bs)), 0, n - 1)
-			var cy: int = clampi(int((float(py) + 0.5) / float(bs)), 0, n - 1)
-			var ci: int = cy * n + cx
+			var cx: int = clampi(int((float(px) + 0.5) / float(bs)), 0, mw - 1)
+			var cy: int = clampi(int((float(py) + 0.5) / float(bs)), 0, mh - 1)
+			var ci: int = cy * mw + cx
 			var g: int = ground[ci]
 			var u: float = (float(px % bs) + 0.5) / float(bs)
-			var v: float = (float(py % bs) + 0.5) / float(bs)
+			var vv: float = (float(py % bs) + 0.5) / float(bs)
 			var hv: float = 0.5
 			if g == field_i:
-				var fur: float = 0.86 + 0.14 * sin(u * 26.0 + float(cx) * 1.7 + v * 3.0)
+				var fur: float = 0.86 + 0.14 * sin(u * 26.0 + float(cx) * 1.7 + vv * 3.0)
 				c = c.lerp(c * fur, 0.85)
 			elif g == road_i:
 				var ax: int = road_ax[ci]
-				if ax == 1 and absf(v - 0.5) < 0.065 and fmod(u * 2.0, 1.0) < 0.55:
+				if ax == 1 and absf(vv - 0.5) < 0.065 and fmod(u * 2.0, 1.0) < 0.55:
 					c = Color(0.70, 0.66, 0.50).lerp(c, 0.25)
-				elif ax == 2 and absf(u - 0.5) < 0.065 and fmod(v * 2.0, 1.0) < 0.55:
+				elif ax == 2 and absf(u - 0.5) < 0.065 and fmod(vv * 2.0, 1.0) < 0.55:
 					c = Color(0.70, 0.66, 0.50).lerp(c, 0.25)
 				c = c * (0.94 + 0.12 * hv)
 			elif g == water_i:
-				c = c * (0.90 + 0.22 * hv) + Color(0.02, 0.045, 0.055) * (0.5 + 0.5 * sin(u * 12.0 + v * 7.0 + float(cx + cy)))
+				c = c * (0.90 + 0.22 * hv) + Color(0.02, 0.045, 0.055) * (0.5 + 0.5 * sin(u * 12.0 + vv * 7.0 + float(cx + cy)))
 				var gl: int = ground[ci - 1] if cx > 0 else g
-				var gr: int = ground[ci + 1] if cx < n - 1 else g
-				var gu: int = ground[ci - n] if cy > 0 else g
-				var gd: int = ground[ci + n] if cy < n - 1 else g
+				var gr: int = ground[ci + 1] if cx < mw - 1 else g
+				var gu: int = ground[ci - mw] if cy > 0 else g
+				var gd: int = ground[ci + mw] if cy < mh - 1 else g
 				var sh: float = 0.0
 				if gl != water_i:
 					sh = maxf(sh, 1.0 - u / 0.32)
 				if gr != water_i:
 					sh = maxf(sh, 1.0 - (1.0 - u) / 0.32)
 				if gu != water_i:
-					sh = maxf(sh, 1.0 - v / 0.32)
+					sh = maxf(sh, 1.0 - vv / 0.32)
 				if gd != water_i:
-					sh = maxf(sh, 1.0 - (1.0 - v) / 0.32)
+					sh = maxf(sh, 1.0 - (1.0 - vv) / 0.32)
 				if sh > 0.0:
 					c = c.lerp(Color(0.22, 0.36, 0.40), clampf(sh, 0.0, 1.0) * 0.45)
 					if sh > 0.72:
@@ -309,7 +326,7 @@ func _bake_ground() -> void:
 			elif g == town_i:
 				c = c * 0.98
 			elif g == mud_i:
-				c = c * (0.84 + 0.30 * hv) + Color(0.05, 0.04, 0.03) * (0.5 + 0.5 * sin(v * 9.0 + float(cy)))
+				c = c * (0.84 + 0.30 * hv) + Color(0.05, 0.04, 0.03) * (0.5 + 0.5 * sin(vv * 9.0 + float(cy)))
 			elif g == forest_i:
 				c = c * (0.82 + 0.34 * hv)
 			else:
@@ -321,25 +338,26 @@ func _bake_ground() -> void:
 			data[di + 2] = int(clampf(c.b, 0.0, 1.0) * 255.0)
 			data[di + 3] = 255
 			di += 4
-	var img: Image = Image.create_from_data(W, W, false, Image.FORMAT_RGBA8, data)
+	var img: Image = Image.create_from_data(W, H, false, Image.FORMAT_RGBA8, data)
 	ground_tex = ImageTexture.create_from_image(img)
 	terrain_mat.set_shader_parameter("ground", ground_tex)
 
 
 func _build_hmap() -> void:
-	var n: int = Data.MAPW
+	var mw: int = int(Data.MAPW)
+	var mh: int = int(Data.MAPH)
 	var data := PackedByteArray()
-	data.resize(n * n * 4)
+	data.resize(mw * mh * 4)
 	var elev: PackedByteArray = game.world.elev
 	var ground: PackedByteArray = game.world.ground
 	var strct: PackedByteArray = game.world.strct
-	for i in n * n:
+	for i in mw * mh:
 		data[i * 4] = int(float(elev[i]) / float(Data.ELEV_MAX) * 255.0)
 		var wat: bool = ground[i] == Data.G_WATER and strct[i] != Data.S_BRIDGE and strct[i] != Data.S_PONTOON
 		data[i * 4 + 1] = 255 if wat else 0
 		data[i * 4 + 2] = 0
 		data[i * 4 + 3] = 255
-	var img: Image = Image.create_from_data(n, n, false, Image.FORMAT_RGBA8, data)
+	var img: Image = Image.create_from_data(mw, mh, false, Image.FORMAT_RGBA8, data)
 	hmap_tex = ImageTexture.create_from_image(img)
 	terrain_mat.set_shader_parameter("hmap", hmap_tex)
 
@@ -717,7 +735,11 @@ func _update_fog() -> void:
 	if game.fog == null or game.fog.ver == _fog_ver:
 		return
 	_fog_ver = game.fog.ver
-	var n: int = Data.MAPW * Data.MAPH
+	var mw: int = int(Data.MAPW)
+	var mh: int = int(Data.MAPH)
+	if fog_img == null or fog_img.get_width() != mw or fog_img.get_height() != mh or fog_tex == null:
+		_reset_fog_tex()
+	var n: int = mw * mh
 	var data := PackedByteArray()
 	data.resize(n * 4)
 	var v0: PackedByteArray = game.fog.vis0
@@ -727,10 +749,9 @@ func _update_fog() -> void:
 		data[i * 4 + 1] = 255 if e0[i] != 0 else 0
 		data[i * 4 + 2] = 0
 		data[i * 4 + 3] = 255
-	var base: Image = Image.create_from_data(Data.MAPW, Data.MAPH, false, Image.FORMAT_RGBA8, data)
-	base.resize(Data.MAPW * 2, Data.MAPH * 2, Image.INTERPOLATE_BILINEAR)
-	fog_img = Image.create(Data.MAPW * 2, Data.MAPH * 2, true, Image.FORMAT_RGBA8)
-	fog_img.blit_rect(base, Rect2i(0, 0, Data.MAPW * 2, Data.MAPH * 2), Vector2i.ZERO)
+	var base: Image = Image.create_from_data(mw, mh, false, Image.FORMAT_RGBA8, data)
+	fog_img = Image.create(mw, mh, true, Image.FORMAT_RGBA8)
+	fog_img.blit_rect(base, Rect2i(0, 0, mw, mh), Vector2i.ZERO)
 	fog_img.generate_mipmaps()
 	fog_tex.update(fog_img)
 
@@ -738,10 +759,51 @@ func _update_fog() -> void:
 # ============================================================ camera / projection
 
 var _last_tick: int = -1
+var _chunk_t: float = 0.0
+var _built_w: int = 0
+var _built_h: int = 0
+var _chunks_nx: int = 0
+var _chunks_nz: int = 0
 var _warm: int = 0
 
 
+func _stream_chunks(delta: float) -> void:
+	_chunks_nx = int(ceil(float(Data.MAPW) / float(CHUNK)))
+	_chunks_nz = int(ceil(float(Data.MAPH) / float(CHUNK)))
+	_chunk_t -= delta
+	if _chunk_t > 0.0:
+		return
+	var cell: Vector2 = game.cam_target / float(TS)
+	var ccx: int = clampi(int(cell.x) / CHUNK, 0, maxi(0, _chunks_nx - 1))
+	var ccz: int = clampi(int(cell.y) / CHUNK, 0, maxi(0, _chunks_nz - 1))
+	var best := Vector2i(-1, -1)
+	var best_d: int = 99999
+	for dz in range(-1, 2):
+		for dx in range(-1, 2):
+			var cx: int = ccx + dx
+			var cz: int = ccz + dz
+			if cx < 0 or cz < 0 or cx >= _chunks_nx or cz >= _chunks_nz:
+				continue
+			var cc := Vector2i(cx, cz)
+			var pair = chunks.get(cc, [])
+			var has_mesh: bool = pair.size() > 0 and (pair[0] as MeshInstance3D).mesh != null
+			if has_mesh:
+				continue
+			var d: int = dx * dx + dz * dz
+			if d < best_d:
+				best_d = d
+				best = cc
+	if best.x < 0:
+		_chunk_t = 0.05
+		return
+	_build_chunk(best)
+	_chunk_t = 0.045
+
+
 func _process(delta: float) -> void:
+	if _built_w != int(Data.MAPW) or _built_h != int(Data.MAPH):
+		return  # menu map preview changed dimensions: scene reloads on deploy
+	_stream_chunks(delta)
 	if game == null:
 		return
 	_update_camera()
@@ -885,23 +947,20 @@ func _sync_buildings() -> void:
 	for b in w.buildings:
 		if not b.alive or not is_instance_valid(b):
 			continue
+		var cc: Vector2i = Vector2i(b.cx + int(b.w / 2), b.cy + int(b.h / 2))
+		var vis: bool = b.team == 0 or game.fog.explored_at(0, cc)
 		var nd = bld_nodes.get(b, null)
 		if nd == null:
-			var r: Dictionary = _make_building(b)
-			nd = r
-			bld_nodes[b] = r
+			if not vis:
+				continue
+			nd = _make_building(b)
+			bld_nodes[b] = nd
 		var root: Node3D = nd["root"]
 		if int(nd["team"]) != b.team:
 			nd["team"] = b.team
 			var band: MeshInstance3D = nd.get("band", null)
 			if band != null:
 				band.material_override = _mat_acc("acc_" + str(b.team), b.team)
-		var cc: Vector2i = Vector2i(b.cx + int(b.w / 2), b.cy + int(b.h / 2))
-		var vis: bool = false
-		if b.team == 0:
-			vis = true
-		else:
-			vis = game.fog.explored_at(0, cc)
 		root.visible = vis
 
 
@@ -1004,6 +1063,25 @@ func _make_building(b) -> Dictionary:
 			_box(root, Vector3(0.32, 0.11, 0.18), Vector3(w3 * 0.36, 0.07, -d3 * 0.44), bag)
 			top_y = 0.3
 			band_y = 0.23
+		"refinery":
+			_box(root, Vector3(w3, 0.42, d3), Vector3(0, 0.21, 0), conc)
+			for k in 3:
+				_cyl(root, 0.30, 0.62, Vector3(-w3 * 0.30 + 0.62 * float(k), 0.58, -d3 * 0.12), steel)
+				_cyl(root, 0.32, 0.05, Vector3(-w3 * 0.30 + 0.62 * float(k), 0.91, -d3 * 0.12), dark)
+			_cyl(root, 0.12, 1.25, Vector3(w3 * 0.36, 0.72, -d3 * 0.34), _mat("bstack", Color(0.34, 0.32, 0.30)))
+			_box(root, Vector3(w3 * 0.34, 0.36, d3 * 0.34), Vector3(w3 * 0.28, 0.52, d3 * 0.26), wall)
+			top_y = 0.9
+			band_y = 0.44
+		"airfield":
+			_box(root, Vector3(w3, 0.10, d3), Vector3(0, 0.05, 0), _mat("brunway", Color(0.28, 0.29, 0.30)))
+			_box(root, Vector3(w3 * 0.9, 0.02, 0.12), Vector3(0, 0.115, 0), dark)
+			for k in 4:
+				_box(root, Vector3(0.34, 0.02, 0.05), Vector3(-w3 * 0.3 + 0.66 * float(k), 0.116, d3 * 0.36), _mat("bmark", Color(0.82, 0.80, 0.70)))
+			_box(root, Vector3(w3 * 0.22, 0.9, d3 * 0.30), Vector3(w3 * 0.30, 0.55, -d3 * 0.30), conc)
+			_box(root, Vector3(w3 * 0.20, 0.2, 0.05), Vector3(w3 * 0.30, 0.82, -d3 * 0.30 + d3 * 0.16), _mat("bwin2", Color(0.18, 0.24, 0.28)))
+			_cyl(root, 0.025, 0.7, Vector3(w3 * 0.30, 1.3, -d3 * 0.30), steel)
+			top_y = 1.0
+			band_y = 0.86
 		_:
 			_box(root, Vector3(w3, 0.5, d3), Vector3(0, 0.25, 0), conc)
 			top_y = 0.5

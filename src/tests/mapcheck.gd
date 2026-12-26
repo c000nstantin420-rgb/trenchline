@@ -15,6 +15,7 @@ func ok(c: bool, msg: String) -> void:
 		print("FAIL  " + msg)
 
 func _run() -> void:
+	Data.set_map("valley")
 	Data.MODE = "skirmish"
 	var game = load("res://main.tscn").instantiate()
 	root.add_child(game)

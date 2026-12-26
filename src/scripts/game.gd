@@ -2,6 +2,10 @@ extends Node2D
 const EventBusScript = preload("res://scripts/event_bus.gd")
 const TechScript = preload("res://scripts/tech.gd")
 const TerrainScript = preload("res://scripts/terrain.gd")
+const CommsScript = preload("res://scripts/comms.gd")
+const AutomationScript = preload("res://scripts/automation.gd")
+const IntelScript = preload("res://scripts/intel.gd")
+const LinksScript = preload("res://scripts/links.gd")
 ## Game.gd — root controller: simulation, combat, logistics, camera, input.
 
 const Data = preload("res://scripts/data.gd")
@@ -113,6 +117,10 @@ var view3d = null
 var bus = null
 var tech = null
 var terrain = null
+var comms = null
+var automation = null
+var intel = null
+var links = null
 var mods: Dictionary = {}
 var _qa_mode: bool = false
 var _qa_t: float = 0.0
@@ -129,7 +137,91 @@ func _qa_tick(delta: float) -> void:
 	_qa_t = 0.35
 	var cmd: String = str(JavaScriptBridge.eval("(function(){var c=window.__tl_cmd||'';window.__tl_cmd='';return c;})()", true))
 	if cmd != "":
-		_qa_fire_demo()
+		if cmd == "tac":
+			_qa_tac_demo()
+		elif cmd == "spot":
+			_qa_spot_demo()
+		elif cmd == "ew":
+			_qa_ew_demo()
+		else:
+			_qa_fire_demo()
+
+
+func _qa_tac_demo() -> void:
+	if hud == null:
+		return
+	if hud.tech_open:
+		hud.toggle_tech()
+	var e = null
+	for u in units:
+		if u.alive and u.team == 1:
+			e = u
+			break
+	var tpos: Vector2 = e.position if e != null else cam_target + Vector2(300, 0)
+	if e == null:
+		e = spawn_unit("tank", 1, world.nearest_free_point(tpos))
+	e.set_meta("qa_contact", true)
+	var dpos: Vector2 = e.position + Vector2(-240, 80)
+	var dr = spawn_unit("recon", 0, dpos)
+	dr.position = dpos
+	dr.battery = 300.0
+	fog.compute(self)
+	if intel != null:
+		intel.tick(0.6)
+	cam_target = e.position
+	if not hud.tac_open:
+		hud.toggle_tac()
+	hud.tac_panel.queue_redraw()
+
+
+func _qa_spot_demo() -> void:
+	if hud != null:
+		if hud.tech_open:
+			hud.toggle_tech()
+		if hud.tac_open:
+			hud.toggle_tac()
+	var e = null
+	for u in units:
+		if u.alive and u.team == 1 and u.role != "air":
+			e = u
+			break
+	if e == null:
+		e = spawn_unit("tank", 1, world.nearest_free_point(world.center() + Vector2(200, 0)))
+	e.hp = minf(e.hp, 70.0)
+	var tpos: Vector2 = e.position
+	var spot_pos: Vector2 = tpos + Vector2(-250, 90)
+	var dr = spawn_unit("recon", 0, spot_pos)
+	dr.position = spot_pos
+	dr.battery = 300.0
+	dr.max_battery = 300.0
+	var arty_pos: Vector2 = world.nearest_free_point(tpos + Vector2(-760, 130))
+	var how = spawn_unit("howitzer", 0, arty_pos)
+	how.position = arty_pos
+	how.ammo = 300.0
+	how.fuel = 120.0
+	how.max_fuel = 120.0
+	fog.compute(self)
+	if intel != null:
+		intel.tick(0.6)
+	if links != null:
+		links.create_link("spot_for", dr, how, {"range": 1700.0, "cooldown": 2.0})
+	cam_target = tpos
+	notify("QA: spotter link armed (auto fire)", Color(0.65, 0.9, 1.0))
+
+
+func _qa_ew_demo() -> void:
+	if hud != null:
+		if hud.tech_open:
+			hud.toggle_tech()
+		if hud.tac_open:
+			hud.toggle_tac()
+	var hq = hq_of(0)
+	var jpos: Vector2 = world.nearest_free_point((hq.position if hq != null else cam_target) + Vector2(460, -140))
+	var jm = spawn_unit("jammer", 1, jpos)
+	jm.position = jpos
+	jm.fuel = 200.0
+	cam_target = jpos
+	notify("QA: enemy jammer deployed nearby", Color(1.0, 0.6, 0.4))
 
 
 func _qa_fire_demo() -> void:
@@ -173,7 +265,7 @@ func _web_status(delta: float) -> void:
 		return
 	_web_t = 0.5
 	var d: Dictionary = {
-		"v": "2.0.0-alpha8", "map": str(Data.MAP_ID), "mw": int(Data.MAPW), "mh": int(Data.MAPH), "state": state, "cash": int(pools[0].get("cash", 0.0)), "research": int(pools[0].get("research", 0.0)), "tech_open": bool(hud != null and hud.tech_open), "fires": int(terrain.stats()["fires"]) if terrain != null else 0, "scars": int(terrain.stats()["scars"]) if terrain != null else 0, "t": snappedf(time_s, 0.1), "units": units.size(),
+		"v": "2.0.0-alpha9", "map": str(Data.MAP_ID), "mw": int(Data.MAPW), "mh": int(Data.MAPH), "state": state, "cash": int(pools[0].get("cash", 0.0)), "research": int(pools[0].get("research", 0.0)), "tech_open": bool(hud != null and hud.tech_open), "tac_open": bool(hud != null and hud.tac_open), "fires": int(terrain.stats()["fires"]) if terrain != null else 0, "scars": int(terrain.stats()["scars"]) if terrain != null else 0, "contacts": int(intel.contacts(0).size()) if intel != null else 0, "alerts": int(intel.alerts_for(0).size()) if intel != null else 0, "links": int(links.links.size()) if links != null else 0, "auto_fires": int(links.auto_fires) if links != null else 0, "jam_events": int(comms.jam_events) if comms != null else 0, "t": snappedf(time_s, 0.1), "units": units.size(),
 		"fps": int(Engine.get_frames_per_second()), "winner": winner,
 		"vp0": snappedf(float(vp[0]), 0.1), "vp1": snappedf(float(vp[1]), 0.1),
 		"kills0": int(stats.get("kills", [0, 0])[0]), "yaw": cam_yaw, "zoom": cam_zoom, "mode": mode, "sel": sel.size(), "end_reason": end_reason, "vp": [float(vp[0]), float(vp[1])], "zones": _zones_summary(), "tut": tutorial_index(), "prog0": [float(world.zones[0]["prog"]), int(world.zones[0]["prog_team"])] if world.zones.size() > 0 else [], "pools": [int(pools[0]["fuel"]), int(pools[0]["ammo"])],
@@ -261,6 +353,14 @@ func _register_mods() -> void:
 	register_mod("tech", tech)
 	terrain = TerrainScript.new()
 	register_mod("terrain", terrain)
+	automation = AutomationScript.new()
+	register_mod("automation", automation)
+	comms = CommsScript.new()
+	register_mod("comms", comms)
+	intel = IntelScript.new()
+	register_mod("intel", intel)
+	links = LinksScript.new()
+	register_mod("links", links)
 
 
 func register_mod(mname: String, m) -> void:
@@ -314,6 +414,14 @@ func start_game() -> void:
 		tech.reset()
 	if terrain != null:
 		terrain.reset()
+	if automation != null:
+		automation.reset()
+	if comms != null:
+		comms.reset()
+	if intel != null:
+		intel.reset()
+	if links != null:
+		links.reset()
 	for t0 in 2:
 		for k0 in pools[t0].keys():
 			pools[t0][k0] = float(pools[t0][k0]) * smul
@@ -1325,6 +1433,11 @@ func queue_build(team: int, id: String, silent: bool = false) -> bool:
 		if not silent and team == 0:
 			notify("Unit cap reached (%d)" % Data.unit_cap(), Color(1, 0.75, 0.4))
 		return false
+	var need_tech: String = str(Data.UNITS[id].get("tech", ""))
+	if need_tech != "" and tech != null and not tech.has(team, need_tech):
+		if not silent and team == 0:
+			notify("Requires tech: " + need_tech.capitalize(), Color(1.0, 0.7, 0.45))
+		return false
 	var pool: Dictionary = pools[team]
 	var cost: Dictionary = Data.UNITS[id]["cost"]
 	if not Data.pool_ok(pool, cost):
@@ -1605,6 +1718,8 @@ func _update_arty(dt: float) -> void:
 					_no_spotter_t = 6.0
 					notify("No spotter on target — shell scattered", Color(1.0, 0.8, 0.5))
 			explode(aim, float(s["blast"]), float(s["dmg"]), float(s["ap"]), team, null)
+			if links != null:
+				links.on_arty_impact(1 - team, aim, s.get("from", Vector2.ZERO))
 		i -= 1
 
 
@@ -2354,6 +2469,8 @@ func _input(event: InputEvent) -> void:
 			KEY_ESCAPE:
 				if hud != null and hud.tech_open:
 					hud.toggle_tech()
+				elif hud != null and hud.tac_open:
+					hud.toggle_tac()
 				elif mode != "":
 					mode = ""
 					_ghost_clear()
@@ -2364,6 +2481,9 @@ func _input(event: InputEvent) -> void:
 					sel_bld = null
 				else:
 					paused = not paused
+			KEY_TAB:
+				if hud != null:
+					hud.toggle_tac()
 			KEY_B:
 				if hud != null:
 					hud.toggle_build()

@@ -1379,6 +1379,13 @@ func _make_unit(u) -> Dictionary:
 			_cyl(turret, 0.09, 0.16, Vector3(0.42, 0.88, 0), dark, Vector3(0, 0, PI * 0.5 - 0.85))
 			_box(turret, Vector3(0.06, 0.34, 0.06), Vector3(0.08, 0.42, 0.14), dark, Vector3(0.4, 0, 0))
 			_box(turret, Vector3(0.06, 0.34, 0.06), Vector3(0.08, 0.42, -0.14), dark, Vector3(-0.4, 0, 0))
+		"jammer":
+			_box(hull, Vector3(1.30, 0.34, 0.76), Vector3(0, 0.30, 0), tmat)
+			_box(hull, Vector3(0.56, 0.20, 0.60), Vector3(-0.20, 0.55, 0), dark)
+			_cyl(hull, 0.035, 1.15, Vector3(-0.18, 1.15, 0), steel)
+			_box(hull, Vector3(0.20, 0.10, 0.20), Vector3(-0.18, 1.72, 0), acc)
+			_cyl(hull, 0.16, 0.05, Vector3(-0.18, 1.38, 0.18), steel, Vector3(0.45, 0, 0))
+			_wheels(hull, 3, 0.38, 0.26, 0.14, 0.12, dark)
 		"recon":
 			_box(hull, Vector3(0.5, 0.1, 0.5), Vector3(0, 0.0, 0), steel)
 			_box(hull, Vector3(0.2, 0.08, 0.2), Vector3(0, 0.07, 0), acc)

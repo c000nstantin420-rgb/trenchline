@@ -3,6 +3,7 @@ extends CanvasLayer
 
 const Data = preload("res://scripts/data.gd")
 const Art = preload("res://scripts/art.gd")
+const TacScript = preload("res://scripts/tacview.gd")
 
 var game = null
 var build_open: bool = false
@@ -32,6 +33,8 @@ var lbl_cash: Label = null
 var lbl_res: Label = null
 var tech_panel = null
 var tech_open: bool = false
+var tac_panel = null
+var tac_open: bool = false
 var btn_snd: Button = null
 var btn_deploy: Button = null
 var btn_ai_opt: Button = null
@@ -304,7 +307,7 @@ class SelPanel extends Control:
 		if g.sel.is_empty():
 			draw_string(f, Vector2(12, 32), "Drag to select units", HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color(0.6, 0.68, 0.75))
 			draw_string(f, Vector2(12, 54), "Right-click: move / attack · truck + own depot: supply route", HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color(0.45, 0.52, 0.58))
-			draw_string(f, Vector2(12, 74), "A attack-move · H hold · S stop · B build · 1-9 groups", HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color(0.45, 0.52, 0.58))
+			draw_string(f, Vector2(12, 74), "A attack-move · H hold · S stop · B build · TAB tactics", HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color(0.45, 0.52, 0.58))
 			draw_string(f, Vector2(12, 92), "Q/E yaw · Z/C pitch · U smoke · V AP/HE · P ponton · J gfx", HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color(0.45, 0.52, 0.58))
 			return
 		var x: float = 8.0
@@ -445,6 +448,12 @@ func setup(g) -> void:
 	tech_panel.mouse_filter = Control.MOUSE_FILTER_STOP
 	tech_panel.visible = false
 	_root.add_child(tech_panel)
+	tac_panel = TacScript.new()
+	tac_panel.hud = self
+	tac_panel.set_anchors_preset(Control.PRESET_FULL_RECT)
+	tac_panel.mouse_filter = Control.MOUSE_FILTER_STOP
+	tac_panel.visible = false
+	_root.add_child(tac_panel)
 	goals_panel = GoalsPanel.new()
 	goals_panel.hud = self
 	goals_panel.position = Vector2(10, 60)
@@ -782,7 +791,7 @@ func _buildMenu() -> void:
 	var sp := Control.new()
 	sp.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	head.add_child(sp)
-	var ver := _lbl("v2.0.0-alpha8 · Giant Front", 12, Color(0.45, 0.52, 0.58))
+	var ver := _lbl("v2.0.0-alpha9 · Giant Front", 12, Color(0.45, 0.52, 0.58))
 	ver.size_flags_vertical = Control.SIZE_SHRINK_END
 	head.add_child(ver)
 	var sub := _lbl("Modern Warfare RTS — Supply Lines · Trenches · Steel", 12, Color(0.78, 0.85, 0.9))
@@ -914,11 +923,28 @@ func _buildPause() -> void:
 
 # ============================================================ callbacks
 
+func toggle_tac() -> void:
+	if not tac_open and tech_open:
+		toggle_tech()
+	tac_open = not tac_open
+	if tac_panel != null:
+		if tac_open:
+			tac_panel.move_to_front()
+		tac_panel.visible = tac_open
+		tac_panel.queue_redraw()
+	if game != null and game.audio != null:
+		game.audio.play("click", Vector2.ZERO, -8.0)
+
+
 func _on_tech_btn() -> void:
 	toggle_tech()
 
 
 func toggle_tech() -> void:
+	if not tech_open and tac_open:
+		tac_open = false
+		if tac_panel != null:
+			tac_panel.visible = false
 	tech_open = not tech_open
 	if tech_panel != null:
 		if tech_open:
@@ -1223,6 +1249,11 @@ func _process(delta: float) -> void:
 				toggle_tech()
 			if tech_open:
 				tech_panel.queue_redraw()
+		if tac_panel != null:
+			if tac_open and not playing:
+				toggle_tac()
+			if tac_open:
+				tac_panel.queue_redraw()
 		if goals_panel != null:
 			goals_panel.visible = playing
 			goals_panel.queue_redraw()

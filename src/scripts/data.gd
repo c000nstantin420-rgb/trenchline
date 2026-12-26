@@ -235,6 +235,14 @@ const UNITS := {
 		"desc": "Hauls 300 supply. Right-click a depot to set up an automatic shuttle route.",
 		"weapons": [],
 	},
+	"jammer": {
+		"name": "EW Jammer", "role": "veh", "hp": 190.0, "armor_f": 5.0, "armor_s": 4.0,
+		"speed": 74.0, "radius": 18.0, "vision": 320.0, "fuel": 110.0, "ammo": 0.0, "burn": 0.3,
+		"cost": {"fuel": 70.0, "ammo": 0.0, "men": 1.0, "cash": 260.0}, "time": 11.0,
+		"squadsize": 0, "build": true, "canbuild": false, "tech": "signal_jam",
+		"desc": "Mobile radio jammer (720 px bubble). Blocks enemy comms; fibre links resist it. Needs Signal Jamming tech.",
+		"weapons": [],
+	},
 	"howitzer": {
 		"name": "Howitzer", "role": "arty", "hp": 160.0, "armor_f": 8.0, "armor_s": 6.0,
 		"speed": 34.0, "radius": 22.0, "vision": 240.0, "fuel": 60.0, "ammo": 20.0, "burn": 0.18,
@@ -298,7 +306,7 @@ const UNITS := {
 const BUILD_TABS := [
 	["Infantry", ["rifle", "sniper", "engineer", "at"]],
 	["Armor", ["tank", "ifv", "aa"]],
-	["Support", ["mortar", "howitzer", "mlrs", "recon", "fpv"]],
+	["Support", ["mortar", "howitzer", "mlrs", "recon", "fpv", "jammer"]],
 	["Logistics", ["truck"]],
 ]
 

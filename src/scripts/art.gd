@@ -410,6 +410,16 @@ static func unit_tex(kind: String, team: int) -> Texture2D:
 			_line(img, 2, 9, 12, 15, 2, Color("#2a2c30"))
 			_rect(img, 8, 7, 8, 4, hi)
 			_rect(img, 14, 8, 3, 2, acc)
+		"jammer":
+			img = Image.create(40, 28, false, Image.FORMAT_RGBA8)
+			img.fill(Color(0, 0, 0, 0))
+			_rect(img, 4, 10, 30, 13, base)
+			_rect(img, 4, 10, 30, 3, hi)
+			_rect(img, 8, 5, 14, 7, dark)
+			_rect(img, 14, 1, 2, 10, Color("#6f757c"))
+			_rect(img, 11, 1, 8, 2, acc)
+			for wx in range(6, 33, 6):
+				_rect(img, wx, 23, 4, 3, Color("#26282a"))
 		_:
 			img = Image.create(24, 24, false, Image.FORMAT_RGBA8)
 			img.fill(acc)

@@ -310,7 +310,7 @@ func _qa_air_demo() -> void:
 		return
 	var af = pr["af"]
 	var w = world
-	var tp: Vector2 = w.nearest_free_point(Vector2(clampf(af.position.x + 1450.0, 120.0, Data.map_px().x - 120.0), clampf(af.position.y + 420.0, 120.0, Data.map_px().y - 120.0)))
+	var tp: Vector2 = w.nearest_free_point(Vector2(clampf(af.position.x + 1050.0, 120.0, Data.map_px().x - 120.0), clampf(af.position.y + 360.0, 120.0, Data.map_px().y - 120.0)))
 	var has_t: bool = false
 	for u in units:
 		if u.alive and int(u.team) == 1 and u.position.distance_to(tp) <= 180.0:
@@ -336,7 +336,10 @@ func _qa_air_trans_demo() -> void:
 		return
 	var af = pr["af"]
 	var w = world
-	var dest: Vector2 = w.nearest_free_point(Vector2(clampf(af.position.x - 1150.0, 120.0, Data.map_px().x - 120.0), clampf(af.position.y + 520.0, 120.0, Data.map_px().y - 120.0)))
+	var cdir: Vector2 = (w.center() - af.position).normalized()
+	if cdir == Vector2.ZERO:
+		cdir = Vector2(1.0, 0.0)
+	var dest: Vector2 = w.nearest_free_point(Vector2(clampf(af.position.x + cdir.x * 1300.0, 120.0, Data.map_px().x - 120.0), clampf(af.position.y + cdir.y * 1300.0, 120.0, Data.map_px().y - 120.0)))
 	var heli = null
 	for u in units:
 		if u.alive and int(u.team) == 0 and str(u.kind) == "heli_transport" and air.unit_has_op(u) == null:

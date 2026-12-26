@@ -173,7 +173,7 @@ func tick(dt: float) -> void:
 			continue
 		var team: int = int(op["team"])
 		var ph: String = str(op["phase"])
-		if bool(op.get("follow", false)) and team == 0:
+		if bool(op.get("follow", false)) and team == 0 and str(op["phase"]) == "out":
 			game.cam_target = u.position
 		if ph in ["out", "return"]:
 			var tp: Vector2 = op["dest"] if ph == "out" else op["home"]

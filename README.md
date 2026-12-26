@@ -650,6 +650,65 @@ valley/river/city remain selectable in the menu (cycle MAP); missions keep their
   AI only uses strike/recon/CAP, not transport/evac; MANPADS is hitscan bullet with AA flag rather than a
   missile projectile; aircraft can't be shot by rifles but also don't evade; no airfield parking cap.
 
+## v2.0.0-alpha14 — Wave 7: combat depth, squad AI, touch CLOSE buttons
+
+- **Touch/UI:** **Tech, Intelligence Agency and Tactical Manager overlays now have a drawn `CLOSE` button**
+  (92×32 px hit area, top-right; `tech_close` also exported via `__tl.opt_pos`). Keyboard Y / I / ESC / Tab
+  still work. Browser check: tapping the Tech CLOSE at [1008,164] produced `tech_open False`.
+- **Armour zones & ammunition** (`scripts/content/armor.gd`, unit hooks): vehicles have front/side/rear
+  hit zones (`Armor.hit_zone` from target heading vs shooter position) with damage factors **1.0 / 1.35 /
+  1.8**; tank gets `armor_r 30` and **reactive armour `era 1`**. `Armor.armor_pen(dmg, ap, armor, zone,
+  ammo, era)` is pure/testable: **AP** kinetic ratio `clamp(ap/armor, 0.25, 1.5)`; **HEAT** uses constant
+  pen 110, ×0.95 damage and is **countered by ERA** (spends one charge, ×0.55); **HE** caps AP at 30,
+  ×0.85 (blast still does the work). Tank shell mode now cycles **AP → HE → HEAT → AP** (key V), payload
+  `ammo_type` rides the projectile into `Unit.take_damage(..., ammo)`. Crits: track hit (existing),
+  **turret jam** 6 s (8 % on side/rear; vehicle cannot fire meanwhile), **ammo rack** (rear, target at
+  ≤45 % hp, 12 %: ×1.4 damage + explosion). Tested: identical fresh tank with saturating AP takes exactly
+  1.8× from behind; HEAT first hit into ERA ≈ 0.55×, second full; AP leaves ERA intact.
+- **House fighting** (`building.gd`, `combat2.gd`, civilians hook): houses have `floors_max 2`, `floors`,
+  `rooms 2` and `floor_of(unit)` spreading garrison squads across storeys (test: squads on floor 1 and 2).
+  **Artillery/heavy hits (≥55 dmg) collapse one floor at a time** (hp capped at 55 %, state damaged,
+  remaining structures still need another hit; a 2-floor house takes more hits than a 1-floor ruin),
+  light damage <55 is ×0.7 (floors absorb). Floor collapses raise **civilian losses** in the nearest city
+  (+0.04 civ_loss, +0.08 fear, pop −6 %, `civilian_casualties` event) and leak 30 % damage into the
+  garrison. **Room clear**: `game.combat2.order_room_clear(squad, house)` (player hotkey **F6** with an
+  infantry squad selected and a house near cursor/squad): squad closes in and exchanges room-to-room fire
+  every 0.35 s — defenders take 400 dmg per exchange (`inside`), attacker can lose a soldier (25 % when
+  >2 alive); empty defenders → building flips to the squad's team (`room_cleared`). Tested: 5-man
+  rifle garrison cleared, house switches team 1 → 0, defender losses.
+- **Squad AI** (`scripts/squad_ai.gd`): pure helpers `choose_cover` (lowest cover-value cell nearby),
+  `should_retreat` (alive cohesion ≤50 % and avg fear ≥0.7; respects `no_retreat` meta, skips garrison/work),
+  `flank_waypoint` (230 px around target rotated **75°** from approach — tested >60°), `priority_score`
+  (HQ 800 > building 260 > AT 420 > medic 340 > vehicles 140 > others 60, minus distance) and `pick_focus`.
+  `think` applies retreat orders, **suppression >0.7 cover switch**, **focus retarget** to AT/medic when
+  ≥60 score better, and idle **AT squads flanking nearby vehicles**. Automatic tick is opt-in for the
+  player (`squad_ai.auto_enabled` + squad meta `sai_auto`); the AI calls the same `think` for all its
+  infantry every 0.8 s (`ai._do_squad_ai`).
+- **Performance/LOD** (for big battles): idle units with no enemy within 1500 px (order idle/hold, no
+  target) are updated every 0.21 s instead of every tick (`_rebuild_unit_near` O(n²) gridless wake map at
+  0.15 s; >260 units disables LOD); `fog.tick` skips the expensive full visibility recompute when the
+  unit/building motion signature is unchanged; people module caches own-building positions per tick
+  instead of scanning all buildings for every soldier. `tests/soak_big.gd`: Giant, **200 units / 600
+  soldiers**, 60 s simulated (900 ticks at 1/15 s): **124.7 s wall, 138.52 ms/tick under system load ~10
+  (ffmpeg 191 % + chromium)**; budget 220 ms/tick; 200 units and 600 soldiers alive after, no crash
+  (before optimizations the same setup was ~600 ms/tick under load). Duel matrix expanded to **10 pairs**
+  (all resolve, none >25 s).
+- **Tests (21 suites / 924 result checks + 10 duel pairs + soak):** selftest 226, mapdefs 15, bus 7,
+  tech 42, terrain 49, comms 22, intel 31, links 22, people 29, logistics 12, civilians 37, agents 40,
+  infra_prisoners 40, air 33, **combat2 26**, **ui_close 9**, **squad_ai 14**, mapcheck 150,
+  mapcheck_giant 120, duel 10 pairs, soak_big.
+- **Live (alpha14, pck `ab5134c1…`):** remote == local HTTP 200, JS_ERRORS []; TL_W7: BOOT 24.7 s,
+  steady 13 fps, proc_ms 278.3; **Tech touch CLOSE: `closed True tech_open False`** at [1008,164];
+  QA `w7` (AT squad rear-shooting an MBT): `mbt_kill True kills 1`. Vision: 17_tech_closed shows the
+  panel gone; 18_w7_combat shows explosion/smoke on the rail line and killfeed `MBT destroyed`.
+- **Still open:** no touch/keyboard buttons for F1–F6 air/room-clear orders yet (iPad can close menus but
+  not trigger those orders without keyboard); room clear is an abstract 0.35 s exchange (no room-by-room
+  geometry, no grenade animation); floors have no 3D stacked-layer visual; ERA/ammo modes only for tank
+  main guns (ATGM launchers keep default AP-like); AI does not yet order room clears or urban garrison
+  tactics; `no_retreat`/`sai_auto` are code/meta flags without UI toggle; soak budget measured under
+  foreign CPU load (re-baseline when idle); idle-far units don't re-acquire distant (>1500 px) targets
+  until woken by the 0.15 s proximity check (all weapons <1500 px).
+
 ## Controls & HUD (touch-first iPad)
 - **Camera rotation**: Q/E keys, HUD `⟲ ⟳` buttons (touch), and **two-finger twist** on touch
   screens; `+ −` zoom buttons and pinch zoom; 2-finger pan unchanged. New `zoom`/`yaw` state in `__tl`.

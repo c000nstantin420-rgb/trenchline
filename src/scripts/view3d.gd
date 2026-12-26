@@ -29,6 +29,7 @@ var _soldier_prev: Dictionary = {}
 var _smoke_acc: float = 0.0
 var _dyn_ver: int = -1
 var _dyn_mm: MultiMeshInstance3D = null
+var _fire_mm: MultiMeshInstance3D = null
 var _vege_lookup: Dictionary = {}
 var _vege_mms: Array = []
 var _hidden_vege: Dictionary = {}
@@ -762,11 +763,28 @@ func _sync_dynamic() -> void:
 		_rebuild_dyn(tr)
 
 
+func _flame_mesh() -> ArrayMesh:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for q in 2:
+		var pts: Array = []
+		if q == 0:
+			pts = [Vector3(-0.5, 0.0, 0.0), Vector3(0.5, 0.0, 0.0), Vector3(0.5, 1.0, 0.0), Vector3(-0.5, 1.0, 0.0)]
+		else:
+			pts = [Vector3(0.0, 0.0, -0.5), Vector3(0.0, 0.0, 0.5), Vector3(0.0, 1.0, 0.5), Vector3(0.0, 1.0, -0.5)]
+		for tri in [[0, 1, 2], [0, 2, 3]]:
+			for ti in tri:
+				st.set_color(Color(1, 1, 1, 1))
+				st.add_vertex(pts[ti])
+	st.generate_normals()
+	return st.commit()
+
+
 func _rebuild_dyn(tr) -> void:
 	if _dyn_mm == null:
 		_dyn_mm = MultiMeshInstance3D.new()
 		var pm := PlaneMesh.new()
-		pm.size = Vector2(1.0, 1.0)
+		pm.size = Vector2(1.06, 1.06)
 		var mat := StandardMaterial3D.new()
 		mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 		mat.vertex_color_use_as_albedo = true
@@ -781,29 +799,59 @@ func _rebuild_dyn(tr) -> void:
 		mm0.instance_count = 0
 		_dyn_mm.multimesh = mm0
 		add_child(_dyn_mm)
-	var seen: Array = []
+		_fire_mm = MultiMeshInstance3D.new()
+		var fmat := StandardMaterial3D.new()
+		fmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		fmat.vertex_color_use_as_albedo = true
+		fmat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		fmat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+		fmat.cull_mode = BaseMaterial3D.CULL_DISABLED
+		_fire_mm.material_override = fmat
+		_fire_mm.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		var fm := MultiMesh.new()
+		fm.transform_format = MultiMesh.TRANSFORM_3D
+		fm.use_colors = true
+		fm.mesh = _flame_mesh()
+		fm.instance_count = 0
+		_fire_mm.multimesh = fm
+		add_child(_fire_mm)
+	var fires: Array = []
+	var scars: Array = []
 	for idx in tr.dyn_cells.keys():
 		var cx: int = int(idx) % int(Data.MAPW)
 		var cy: int = int(idx) / int(Data.MAPW)
 		if game.fog != null and not game.fog.explored_at(0, Vector2i(cx, cy)):
 			continue
-		seen.append(int(idx))
+		if tr.fire_t.has(idx):
+			fires.append(int(idx))
+		else:
+			scars.append(int(idx))
 	var mm: MultiMesh = _dyn_mm.multimesh
-	mm.instance_count = seen.size()
-	for k in seen.size():
-		var idx2: int = seen[k]
+	mm.instance_count = scars.size()
+	for k in scars.size():
+		var idx2: int = scars[k]
 		var cx2: int = idx2 % int(Data.MAPW)
 		var cy2: int = idx2 / int(Data.MAPW)
-		var wy: float = ground_y(Vector2((float(cx2) + 0.5) * 32.0, (float(cy2) + 0.5) * 32.0)) + 0.075 + 0.012 * float((cx2 * 7 + cy2 * 3) % 3)
-		mm.set_instance_transform(k, Transform3D(Basis.IDENTITY.scaled(Vector3(0.99, 1.0, 0.99)), Vector3(float(cx2) + 0.5, wy, float(cy2) + 0.5)))
+		var wy: float = ground_y(Vector2((float(cx2) + 0.5) * 32.0, (float(cy2) + 0.5) * 32.0)) + 0.055
+		mm.set_instance_transform(k, Transform3D(Basis.IDENTITY.rotated(Vector3.UP, float((cx2 * 5 + cy2 * 3) % 4) * 0.35), Vector3(1.0, 1.0, 1.0)), Vector3(float(cx2) + 0.5, wy, float(cy2) + 0.5)))
 		var col: Color
-		if tr.fire_t.has(idx2):
-			col = Color(1.0, 0.52, 0.12, 0.62)
-		elif tr.crater_marks.has(idx2):
-			col = Color(0.10, 0.095, 0.085, 0.60)
+		if tr.crater_marks.has(idx2):
+			col = Color(0.085, 0.08, 0.072, 0.72)
 		else:
-			col = Color(0.075, 0.065, 0.05, 0.62)
+			col = Color(0.065, 0.055, 0.042, 0.66)
 		mm.set_instance_color(k, col)
+	var fmm: MultiMesh = _fire_mm.multimesh
+	fmm.instance_count = fires.size()
+	for k2 in fires.size():
+		var fi: int = fires[k2]
+		var fx2: int = fi % int(Data.MAPW)
+		var fy2: int = fi / int(Data.MAPW)
+		var hsh: float = float((fx2 * 37 + fy2 * 19) % 10) / 10.0
+		var gy: float = ground_y(Vector2((float(fx2) + 0.5) * 32.0, (float(fy2) + 0.5) * 32.0))
+		var sc: float = 0.72 + hsh * 0.55
+		var b2 := Basis.IDENTITY.scaled(Vector3(sc, sc * (0.85 + hsh * 0.4), sc)).rotated(Vector3.UP, hsh * 1.9)
+		fmm.set_instance_transform(k2, Transform3D(b2, Vector3(float(fx2) + 0.5 + (hsh - 0.5) * 0.18, gy - 0.02, float(fy2) + 0.5 + ((hsh * 7.0) - 0.5) * 0.18)))
+		fmm.set_instance_color(k2, Color(1.0, 0.42 + hsh * 0.22, 0.07 + hsh * 0.05, 0.42 + hsh * 0.22))
 
 
 func _update_dirty() -> void:
@@ -934,8 +982,9 @@ func _process(delta: float) -> void:
 						continue
 					fn += 1
 					var fpos: Vector2 = Vector2((float(fx2) + 0.5) * 32.0, (float(fy2) + 0.5) * 32.0)
-					game.fx.smoke(fpos + Vector2(2.0, -2.0), 1.1, 4.5, Color(1.0, 0.55, 0.16, 0.42))
-					game.fx.smoke(fpos + Vector2(-3.0, -6.0), 1.4, 6.0, Color(0.16, 0.15, 0.15, 0.38))
+					var sj: float = float((fx2 * 29 + fy2 * 13) % 9) - 4.0
+					game.fx.smoke(fpos + Vector2(2.0 + sj, -2.0 - sj * 0.4), 1.25 + absf(sj) * 0.08, 4.5, Color(1.0, 0.55, 0.16, 0.34))
+					game.fx.smoke(fpos + Vector2(-3.0 - sj * 0.6, -6.0), 1.6 + absf(sj) * 0.1, 6.0, Color(0.16, 0.15, 0.15, 0.32))
 
 
 func apply_gfx(q: int) -> void:

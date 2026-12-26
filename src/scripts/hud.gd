@@ -75,6 +75,8 @@ const ORDER_TIPS := {
 	"depot": "Build a forward supply depot - needs an engineer (D).",
 	"bunker": "Build a hardened bunker for infantry (K).",
 	"techlab": "Build a Tech Lab - generates research points (L). Tech panel: Y.",
+	"aidpost": "Build a Field Hospital - heals and rests infantry nearby (O).",
+	"training": "Build a Training Camp - new infantry squads start with +1 XP (F).",
 }
 
 const ORDER_DEFS := [
@@ -308,7 +310,7 @@ class SelPanel extends Control:
 			draw_string(f, Vector2(12, 32), "Drag to select units", HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color(0.6, 0.68, 0.75))
 			draw_string(f, Vector2(12, 54), "Right-click: move / attack · truck + own depot: supply route", HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color(0.45, 0.52, 0.58))
 			draw_string(f, Vector2(12, 74), "A attack-move · H hold · S stop · B build · TAB tactics", HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color(0.45, 0.52, 0.58))
-			draw_string(f, Vector2(12, 92), "Q/E yaw · Z/C pitch · U smoke · V AP/HE · P ponton · J gfx", HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color(0.45, 0.52, 0.58))
+			draw_string(f, Vector2(12, 92), "Q/E yaw · U smoke · V AP/HE · P ponton · O aidpost · F training", HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color(0.45, 0.52, 0.58))
 			return
 		var x: float = 8.0
 		var count: int = 0
@@ -364,6 +366,33 @@ class SelPanel extends Control:
 			count += 1
 		if g.sel.size() > 8:
 			draw_string(f, Vector2(x + 2.0, 36.0), "+%d" % (g.sel.size() - 8), HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color(0.8, 0.86, 0.92))
+		if g.sel.size() == 1 and g.sel[0].role == "inf" and g.people != null:
+			var sq = g.sel[0]
+			var px2: float = 112.0
+			var maxfear: float = 0.0
+			var maxxp: int = 0
+			for sd0 in sq.soldiers:
+				if sd0.alive:
+					maxfear = maxf(maxfear, sd0.fear)
+					maxxp = maxi(maxxp, int(sd0.xp))
+			draw_string(f, Vector2(px2, 16.0), "SQUAD DETAIL · Eff %d%%" % g.people.effective_strength(sq), HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color(0.55, 0.88, 1.0))
+			var s0ref = null
+			for sd1 in sq.soldiers:
+				if sd1.alive:
+					s0ref = sd1
+					break
+			if s0ref != null:
+				draw_string(f, Vector2(px2, 31.0), "XP %d  Fear %.1f  Satiety %d%%  Stamina %d%%" % [maxxp, maxfear, int(s0ref.satiety * 100.0), int(s0ref.stamina * 100.0)], HORIZONTAL_ALIGNMENT_LEFT, -1, 9, Color(0.72, 0.8, 0.86))
+			for si in mini(sq.soldiers.size(), 6):
+				var sdx = sq.soldiers[si]
+				var colx: float = px2 + float(si % 2) * 148.0
+				var rowy: float = 47.0 + float(int(si / 2)) * 17.0
+				if not sdx.alive:
+					draw_string(f, Vector2(colx, rowy), "R%d DEAD" % (si + 1), HORIZONTAL_ALIGNMENT_LEFT, -1, 9, Color(0.6, 0.45, 0.45))
+					continue
+				var st: String = g.people.status_text(sdx)
+				var stc: Color = Color(0.55, 0.9, 0.6) if st == "OK" else Color(1.0, 0.72, 0.42)
+				draw_string(f, Vector2(colx, rowy), "R%d %2d %s" % [si + 1, int(sdx.hp), st.substr(0, 18)], HORIZONTAL_ALIGNMENT_LEFT, -1, 9, stc)
 
 
 class KillFeed extends Control:
@@ -791,7 +820,7 @@ func _buildMenu() -> void:
 	var sp := Control.new()
 	sp.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	head.add_child(sp)
-	var ver := _lbl("v2.0.0-alpha10 · Giant Front", 12, Color(0.45, 0.52, 0.58))
+	var ver := _lbl("v2.0.0-alpha11 · Giant Front", 12, Color(0.45, 0.52, 0.58))
 	ver.size_flags_vertical = Control.SIZE_SHRINK_END
 	head.add_child(ver)
 	var sub := _lbl("Modern Warfare RTS — Supply Lines · Trenches · Steel", 12, Color(0.78, 0.85, 0.9))
@@ -1335,7 +1364,7 @@ func _mode_text() -> String:
 			return "MODE: BRIDGE — drag across water"
 		"demolish":
 			return "MODE: DEMOLISH — drag across a bridge"
-		"depot", "bunker", "techlab":
+		"depot", "bunker", "techlab", "aidpost", "training":
 			return "MODE: " + str(Data.BUILDINGS[game.mode]["name"]).to_upper() + " — tap a free spot"
 	return ""
 

@@ -11,6 +11,7 @@ const RULE_DEFS := {
 	"auto_drone_route": {"label": "Automatic drone patrol routes", "policy": "auto"},
 	"auto_links": {"label": "Automatic link suggestions", "policy": "auto"},
 	"auto_reinforce": {"label": "Fall back when squad < 50% HP", "policy": "off"},
+	"auto_logistics": {"label": "Auto-assign trucks to supply demand", "policy": "ask"},
 }
 
 

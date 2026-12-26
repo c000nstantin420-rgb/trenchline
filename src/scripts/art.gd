@@ -549,6 +549,10 @@ static func soldier_tex_ext(team: int, wclass: String) -> Texture2D:
 			_rect(img, 8, 3, 4, 2, Color("#20241d"))
 			_px(img, 9, 3, acc)
 			_px(img, 11, 3, acc)
+		"medic":
+			_rect(img, 10, 6, 3, 2, Color("#262a22"))
+			_rect(img, 5, 8, 2, 4, Color("#ececec"))
+			_rect(img, 4, 9, 4, 2, Color("#ececec"))
 		_:
 			_rect(img, 10, 6, 3, 2, Color("#262a22"))
 	var tex: ImageTexture = ImageTexture.create_from_image(img)

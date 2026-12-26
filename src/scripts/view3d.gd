@@ -1235,6 +1235,21 @@ func _make_building(b) -> Dictionary:
 			_cyl(root, 0.025, 0.7, Vector3(w3 * 0.30, 1.3, -d3 * 0.30), steel)
 			top_y = 1.0
 			band_y = 0.86
+		"aidpost":
+			_box(root, Vector3(w3 * 0.92, 0.55, d3 * 0.92), Vector3(0, 0.28, 0), _mat("bmed", Color(0.82, 0.84, 0.82)))
+			_box(root, Vector3(w3 * 0.92, 0.10, d3 * 0.92), Vector3(0, 0.58, 0), _mat("bmedroof", Color(0.70, 0.72, 0.70)))
+			_box(root, Vector3(0.20, 0.05, 0.62), Vector3(0, 0.66, 0), _mat("bred", Color(0.80, 0.16, 0.14)))
+			_box(root, Vector3(0.62, 0.05, 0.20), Vector3(0, 0.66, 0), _mat("bred", Color(0.80, 0.16, 0.14)))
+			top_y = 0.72
+			band_y = 0.50
+		"training":
+			_box(root, Vector3(w3, 0.07, d3), Vector3(0, 0.04, 0), _mat("bdrill", Color(0.36, 0.31, 0.23)))
+			_box(root, Vector3(w3 * 0.34, 0.42, d3 * 0.30), Vector3(-w3 * 0.28, 0.24, -d3 * 0.28), conc)
+			_box(root, Vector3(w3 * 0.22, 0.16, d3 * 0.22), Vector3(w3 * 0.26, 0.11, d3 * 0.24), _mat("bcrate", Color(0.45, 0.38, 0.26)))
+			for tb in 3:
+				_box(root, Vector3(0.5, 0.05, 0.12), Vector3(w3 * 0.05, 0.12 + float(tb) * 0.12, d3 * 0.08), _mat("bwood", Color(0.5, 0.4, 0.28)))
+			top_y = 0.5
+			band_y = 0.44
 		_:
 			_box(root, Vector3(w3, 0.5, d3), Vector3(0, 0.25, 0), conc)
 			top_y = 0.5

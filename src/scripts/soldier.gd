@@ -34,6 +34,16 @@ var moving: bool = false
 var slot: Vector2 = Vector2.ZERO
 var idx: int = 0
 
+# Wave 4 human model (contract 4.3)
+var morale: float = 0.7
+var fear: float = 0.0
+var stamina: float = 1.0
+var satiety: float = 0.95
+var xp: int = 0
+var injuries: Array = []
+var bleeding: float = 0.0
+var carried_kg: float = 0.0
+
 var garrison:
 	get:
 		return squad.garrison if squad != null else null
@@ -49,6 +59,14 @@ func setup(cls: String, ammo_: float, grenades_: int) -> void:
 	hp = Data.SOLDIER_HP
 	max_hp = Data.SOLDIER_HP
 	radius = Data.SOLDIER_RADIUS
+	morale = 0.7
+	fear = 0.0
+	stamina = 1.0
+	satiety = 0.95
+	xp = 0
+	injuries = []
+	bleeding = 0.0
+	carried_kg = 0.0
 
 
 func cell() -> Vector2i:
@@ -84,6 +102,8 @@ func eff_speed() -> float:
 		return 0.0
 	if suppress > 0.5:
 		spd *= 0.65
+	if game != null and game.people != null:
+		spd *= game.people.speed_mult(self)
 	return spd
 
 
@@ -180,6 +200,8 @@ func _combat(dt: float) -> void:
 	if target != aim_target:
 		aim_target = target
 		aim_t = float(w.get("aim", 0.5))
+		if game != null and game.people != null:
+			aim_t = aim_t * maxf(0.3, game.people.aim_mult(self)) / maxf(0.5, game.people.xp_mult(self))
 	heading = lerp_angle(heading, (tp - position).angle(), clampf(dt * 12.0, 0.0, 1.0))
 	if aim_t > 0.0:
 		aim_t = maxf(0.0, aim_t - dt)
@@ -190,6 +212,8 @@ func _combat(dt: float) -> void:
 		return
 	ammo -= 1.0
 	cd = 1.0 / maxf(float(w.get("rof", 1.0)), 0.001)
+	if game != null and game.people != null:
+		cd = cd / maxf(0.5, game.people.xp_mult(self)) / maxf(0.3, game.people.rof_mult(self))
 	if suppress > 0.5:
 		cd *= 1.35
 	_signal_fire()
@@ -319,6 +343,9 @@ func take_damage(dmg: float, ap: float, from_pos: Vector2, dtype: String, g) -> 
 	if hp <= 0.0:
 		hp = 0.0
 		die(g)
+		return applied
+	if game != null and game.people != null and dtype != "fire":
+		game.people.on_soldier_hit(self, dtype, applied)
 	return applied
 
 
@@ -331,3 +358,5 @@ func die(g) -> void:
 		g.on_soldier_died(self)
 	if squad != null and is_instance_valid(squad):
 		squad.on_soldier_died(self)
+	if g != null and g.people != null:
+		g.people.on_soldier_died(self)

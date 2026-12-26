@@ -6,6 +6,8 @@ const CommsScript = preload("res://scripts/comms.gd")
 const AutomationScript = preload("res://scripts/automation.gd")
 const IntelScript = preload("res://scripts/intel.gd")
 const LinksScript = preload("res://scripts/links.gd")
+const PeopleScript = preload("res://scripts/people.gd")
+const LogisticsScript = preload("res://scripts/logistics.gd")
 ## Game.gd — root controller: simulation, combat, logistics, camera, input.
 
 const Data = preload("res://scripts/data.gd")
@@ -121,6 +123,8 @@ var comms = null
 var automation = null
 var intel = null
 var links = null
+var people = null
+var logistics = null
 var mods: Dictionary = {}
 var _qa_mode: bool = false
 var _qa_t: float = 0.0
@@ -143,8 +147,60 @@ func _qa_tick(delta: float) -> void:
 			_qa_spot_demo()
 		elif cmd == "ew":
 			_qa_ew_demo()
+		elif cmd == "w4":
+			_qa_w4_demo()
 		else:
 			_qa_fire_demo()
+
+
+func _qa_w4_demo() -> void:
+	if hud == null:
+		return
+	if hud.tech_open:
+		hud.toggle_tech()
+	if hud.tac_open:
+		hud.toggle_tac()
+	var sq = null
+	for u in units:
+		if u.alive and u.team == 0 and u.role == "inf":
+			sq = u
+			break
+	if sq == null:
+		return
+	var wounded = 0
+	for sd in sq.soldiers:
+		if sd.alive and wounded == 0:
+			sd.hp = sd.max_hp * 0.45
+			if people != null:
+				people.add_injury(sd, "bleed", 1.2)
+				people.add_injury(sd, "fracture", 1.0)
+			sd.fear = 0.55
+			sd.satiety = 0.32
+			sd.xp = 1
+			sd.stamina = 0.6
+			wounded += 1
+		elif sd.alive:
+			sd.satiety = 0.3
+	var hq = hq_of(0)
+	if hq != null:
+		var placed := false
+		for dy in range(-7, 8):
+			for dx in range(4, 14):
+				var cc: Vector2i = world.cell_of(hq.position) + Vector2i(dx, dy)
+				if world.can_place("aidpost", cc.x, cc.y):
+					world.add_building("aidpost", cc.x, cc.y, 0)
+					placed = true
+					break
+			if placed:
+				break
+		var mpos: Vector2 = world.nearest_free_point(sq.position + Vector2(215, 85))
+		var md = spawn_unit("medic", 0, mpos)
+		md.position = mpos
+	sel = [sq]
+	if hud != null and hud.sel_panel != null:
+		hud.sel_panel.queue_redraw()
+	cam_target = sq.position
+	notify("QA: wounded squad selected (squad detail)", Color(1.0, 0.8, 0.5))
 
 
 func _qa_tac_demo() -> void:
@@ -265,7 +321,7 @@ func _web_status(delta: float) -> void:
 		return
 	_web_t = 0.5
 	var d: Dictionary = {
-		"v": "2.0.0-alpha10", "map": str(Data.MAP_ID), "mw": int(Data.MAPW), "mh": int(Data.MAPH), "state": state, "cash": int(pools[0].get("cash", 0.0)), "research": int(pools[0].get("research", 0.0)), "tech_open": bool(hud != null and hud.tech_open), "tac_open": bool(hud != null and hud.tac_open), "fires": int(terrain.stats()["fires"]) if terrain != null else 0, "scars": int(terrain.stats()["scars"]) if terrain != null else 0, "contacts": int(intel.contacts(0).size()) if intel != null else 0, "alerts": int(intel.alerts_for(0).size()) if intel != null else 0, "links": int(links.links.size()) if links != null else 0, "auto_fires": int(links.auto_fires) if links != null else 0, "jam_events": int(comms.jam_events) if comms != null else 0, "t": snappedf(time_s, 0.1), "units": units.size(),
+		"v": "2.0.0-alpha11", "map": str(Data.MAP_ID), "mw": int(Data.MAPW), "mh": int(Data.MAPH), "state": state, "cash": int(pools[0].get("cash", 0.0)), "research": int(pools[0].get("research", 0.0)), "tech_open": bool(hud != null and hud.tech_open), "tac_open": bool(hud != null and hud.tac_open), "fires": int(terrain.stats()["fires"]) if terrain != null else 0, "scars": int(terrain.stats()["scars"]) if terrain != null else 0, "contacts": int(intel.contacts(0).size()) if intel != null else 0, "alerts": int(intel.alerts_for(0).size()) if intel != null else 0, "links": int(links.links.size()) if links != null else 0, "auto_fires": int(links.auto_fires) if links != null else 0, "jam_events": int(comms.jam_events) if comms != null else 0, "auto_routes": int(logistics.auto_routes) if logistics != null else 0, "t": snappedf(time_s, 0.1), "units": units.size(),
 		"fps": int(Engine.get_frames_per_second()), "winner": winner,
 		"vp0": snappedf(float(vp[0]), 0.1), "vp1": snappedf(float(vp[1]), 0.1),
 		"kills0": int(stats.get("kills", [0, 0])[0]), "yaw": cam_yaw, "zoom": cam_zoom, "mode": mode, "sel": sel.size(), "end_reason": end_reason, "vp": [float(vp[0]), float(vp[1])], "zones": _zones_summary(), "tut": tutorial_index(), "prog0": [float(world.zones[0]["prog"]), int(world.zones[0]["prog_team"])] if world.zones.size() > 0 else [], "pools": [int(pools[0]["fuel"]), int(pools[0]["ammo"])],
@@ -361,6 +417,10 @@ func _register_mods() -> void:
 	register_mod("intel", intel)
 	links = LinksScript.new()
 	register_mod("links", links)
+	people = PeopleScript.new()
+	register_mod("people", people)
+	logistics = LogisticsScript.new()
+	register_mod("logistics", logistics)
 
 
 func register_mod(mname: String, m) -> void:
@@ -422,6 +482,10 @@ func start_game() -> void:
 		intel.reset()
 	if links != null:
 		links.reset()
+	if people != null:
+		people.reset()
+	if logistics != null:
+		logistics.reset()
 	for t0 in 2:
 		for k0 in pools[t0].keys():
 			pools[t0][k0] = float(pools[t0][k0]) * smul
@@ -634,6 +698,8 @@ func spawn_unit(kind: String, team: int, pos: Vector2):
 	add_child(u)
 	u.setup(self, kind, team, pos)
 	units.append(u)
+	if u.role == "inf" and people != null:
+		people.training_on_spawn(u)
 	return u
 	if u.role == "inf":
 		_build_sgrid()
@@ -1755,6 +1821,8 @@ func explode(pos: Vector2, radius: float, dmg: float, ap: float, team: int, excl
 		terrain.ignite(pos, radius * 0.45)
 		if radius >= 50.0:
 			terrain.apply_crater(pos, radius * 0.22)
+	if people != null and radius >= 70.0 and dmg >= 55.0:
+		people.on_blast(pos, radius)
 	# camera shake if visible on screen
 	var half: Vector2 = get_viewport_rect().size * 0.5 / cam_zoom
 	if _fx_vis(pos) and absf(pos.x - cam_target.x) < half.x + 40.0 and absf(pos.y - cam_target.y) < half.y + 40.0:
@@ -2250,7 +2318,7 @@ func set_mode(m: String) -> void:
 				notify("Build bridge: drag across the water", Color(0.9, 0.85, 0.7))
 			"demolish":
 				notify("Demolish: drag across a bridge span", Color(0.95, 0.8, 0.6))
-			"depot", "bunker", "techlab":
+			"depot", "bunker", "techlab", "aidpost", "training":
 				notify("Place " + str(Data.BUILDINGS[m]["name"]), Color(0.9, 0.85, 0.7))
 	_ghost_clear()
 
@@ -2272,7 +2340,7 @@ func _mode_click_press(pos: Vector2) -> void:
 		"attack_move", "move":
 			_order_at(pos, mode == "attack_move")
 			mode = ""
-		"depot", "bunker", "techlab":
+		"depot", "bunker", "techlab", "aidpost", "training":
 			var bdef: Dictionary = Data.BUILDINGS[mode]
 			var w: int = int(bdef["w"])
 			var h: int = int(bdef["h"])
@@ -2505,6 +2573,10 @@ func _input(event: InputEvent) -> void:
 				set_mode("bunker")
 			KEY_L:
 				set_mode("techlab")
+			KEY_O:
+				set_mode("aidpost")
+			KEY_F:
+				set_mode("training")
 			KEY_Y:
 				if hud != null:
 					hud.toggle_tech()
@@ -2753,7 +2825,7 @@ func _update_overlays() -> void:
 			break
 	# build ghost
 	fx.ghost = {}
-	if mode == "depot" or mode == "bunker" or mode == "techlab":
+	if mode == "depot" or mode == "bunker" or mode == "techlab" or mode == "aidpost" or mode == "training":
 		var bdef: Dictionary = Data.BUILDINGS[mode]
 		var w: int = int(bdef["w"])
 		var h: int = int(bdef["h"])

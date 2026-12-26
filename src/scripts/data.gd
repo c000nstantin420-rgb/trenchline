@@ -61,6 +61,7 @@ const SOLDIER_WEAPONS := {
 	"sniper": {"name": "Sniper rifle", "range": 560.0, "dmg": 44.0, "ap": 12.0, "rof": 0.28, "kind": "bullet", "sound": "rifle", "aim": 1.1},
 	"at": {"name": "AT4", "range": 430.0, "dmg": 125.0, "ap": 85.0, "rof": 0.15, "kind": "atgm", "travel": 520.0, "blast": 40.0, "aim": 0.9},
 	"spotter": {"name": "Carbine", "range": 180.0, "dmg": 3.5, "ap": 1.0, "rof": 1.0, "kind": "bullet", "sound": "rifle", "aim": 0.45},
+	"medic": {"name": "SMG", "range": 170.0, "dmg": 4.4, "ap": 1.0, "rof": 4.5, "kind": "bullet", "sound": "mg", "aim": 0.3},
 }
 # per squad kind: list of [weapon class, rounds carried, grenades]
 const INF_COMP := {
@@ -68,6 +69,7 @@ const INF_COMP := {
 	"engineer": [["smg", 70, 2], ["smg", 70, 2], ["smg", 70, 2], ["rifle", 70, 2]],
 	"sniper": [["sniper", 16, 0], ["spotter", 45, 1]],
 	"at": [["at", 4, 0], ["at", 4, 0], ["rifle", 70, 1], ["rifle", 70, 1]],
+	"medic": [["medic", 80, 2], ["medic", 80, 2], ["smg", 70, 1]],
 }
 
 
@@ -183,6 +185,16 @@ const UNITS := {
 		"desc": "Digs trenches, lays rail, builds bridges, depots and bunkers.",
 		"weapons": [
 			{"name": "Rifle", "range": 200.0, "dmg": 4.0, "ap": 1.0, "rof": 1.4, "cost": 0.5, "kind": "bullet", "travel": 0.0, "blast": 0.0},
+		],
+	},
+	"medic": {
+		"name": "Field Medic Team", "role": "inf", "hp": 80.0, "armor_f": 0.0, "armor_s": 0.0,
+		"speed": 60.0, "radius": 15.0, "vision": 260.0, "fuel": 0.0, "ammo": 20.0,
+		"cost": {"fuel": 25.0, "ammo": 30.0, "men": 30.0, "cash": 20.0}, "time": 7.0,
+		"squadsize": 3, "build": true, "canbuild": false,
+		"desc": "Stops bleeding and patches wounded soldiers nearby. Carry a white cross.",
+		"weapons": [
+			{"name": "SMG", "range": 170.0, "dmg": 4.4, "ap": 1.0, "rof": 4.5, "cost": 0.3, "kind": "bullet", "travel": 0.0, "blast": 0.0},
 		],
 	},
 	"at": {
@@ -304,7 +316,7 @@ const UNITS := {
 }
 
 const BUILD_TABS := [
-	["Infantry", ["rifle", "sniper", "engineer", "at"]],
+	["Infantry", ["rifle", "sniper", "engineer", "at", "medic"]],
 	["Armor", ["tank", "ifv", "aa"]],
 	["Support", ["mortar", "howitzer", "mlrs", "recon", "fpv", "jammer"]],
 	["Logistics", ["truck"]],
@@ -338,7 +350,7 @@ const BUILDINGS := {
 	"house": {
 		"name": "Town Building", "w": 2, "h": 2, "hp": 350.0, "vision": 200.0,
 		"fuel_cap": 0.0, "ammo_cap": 0.0, "source": false, "capture": 5.0,
-		"income": {"men": 0.5, "cash": 0.22}, "cost": {"fuel": 0.0, "ammo": 0.0, "men": 0.0},
+		"income": {"men": 0.5, "cash": 0.22, "food": 0.18}, "cost": {"fuel": 0.0, "ammo": 0.0, "men": 0.0},
 		"build_time": 0.0, "garrison": true,
 	},
 	"station": {
@@ -364,6 +376,18 @@ const BUILDINGS := {
 		"fuel_cap": 0.0, "ammo_cap": 0.0, "source": false, "capture": 20.0,
 		"income": {}, "cost": {"fuel": 0.0, "ammo": 0.0, "men": 0.0},
 		"build_time": 0.0, "garrison": false,
+	},
+	"aidpost": {
+		"name": "Field Hospital", "w": 2, "h": 2, "hp": 520.0, "vision": 240.0,
+		"fuel_cap": 0.0, "ammo_cap": 0.0, "source": false, "capture": 6.0,
+		"income": {}, "cost": {"fuel": 50.0, "ammo": 0.0, "men": 20.0, "cash": 140.0},
+		"build_time": 16.0, "garrison": false, "buildable": true,
+	},
+	"training": {
+		"name": "Training Camp", "w": 2, "h": 2, "hp": 520.0, "vision": 240.0,
+		"fuel_cap": 0.0, "ammo_cap": 0.0, "source": false, "capture": 6.0,
+		"income": {}, "cost": {"fuel": 40.0, "ammo": 20.0, "men": 10.0, "cash": 150.0},
+		"build_time": 14.0, "garrison": false, "buildable": true,
 	},
 	"techlab": {
 		"name": "Tech Lab", "w": 3, "h": 3, "hp": 600.0, "vision": 280.0,

@@ -833,7 +833,7 @@ func _rebuild_dyn(tr) -> void:
 		var cx2: int = idx2 % int(Data.MAPW)
 		var cy2: int = idx2 / int(Data.MAPW)
 		var wy: float = ground_y(Vector2((float(cx2) + 0.5) * 32.0, (float(cy2) + 0.5) * 32.0)) + 0.055
-		mm.set_instance_transform(k, Transform3D(Basis.IDENTITY.rotated(Vector3.UP, float((cx2 * 5 + cy2 * 3) % 4) * 0.35), Vector3(1.0, 1.0, 1.0)), Vector3(float(cx2) + 0.5, wy, float(cy2) + 0.5)))
+		mm.set_instance_transform(k, Transform3D(Basis.IDENTITY.rotated(Vector3.UP, float((cx2 * 5 + cy2 * 3) % 4) * 0.35), Vector3(float(cx2) + 0.5, wy, float(cy2) + 0.5)))
 		var col: Color
 		if tr.crater_marks.has(idx2):
 			col = Color(0.085, 0.08, 0.072, 0.72)

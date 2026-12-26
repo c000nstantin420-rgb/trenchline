@@ -523,6 +523,74 @@ valley/river/city remain selectable in the menu (cycle MAP); missions keep their
   leftovers, food/age long-term balance. Next: **Wave 5** civilians/siege + ROE, Geheimdienst/agents,
   infrastructure/surrender/POW camps.
 
+## v2.0.0-alpha12 — Wave 5: siege & ROE, intelligence agency, infrastructure, surrender/POW camps
+
+- **Cities, siege & ROE decisions** (`scripts/civilians.gd`, `content/roes.gd`, module `civilians`): every
+  town is a city state (`attitude[2]`, `supplies`, `owner`, `siege`, `civ_loss`, `partisan`, `pop`).
+  A siege starts when 3+ ground units stand inside a neutral city and no defenders remain (or via the
+  `siege` QA command). A **decision event card** opens with six options, all with **estimated** civilian
+  risk labels only: **Evacuation Corridor** (attitude +0.15, pop ×0.7, 110 s), **Precision Strikes**
+  (130 s, minimal losses), **Blockade** (supplies −0.015/s; below 0.1 for 35 s forces capitulation;
+  hunger beyond 60 s adds losses), **Area Bombardment** (+0.35 civ_loss, pop ×0.65, attitude −0.4,
+  reputation −0.2, damages up to 12 city houses, **war crime**), **Prohibited Weapons** (+0.65 civ_loss,
+  pop ×0.4, attitude −0.8, reputation −0.6, **condemned**, deploys chlorine/nerve gas clouds,
+  **war crime**), **Wait**. War crimes are recorded in `civilians.war_crimes`. Capitulated cities get
+  an owner; occupying a hostile city spawns **partisan** attacks (steal 15 fuel + 15 ammo every ≥20 s once
+  attitude < −0.4). Friendly cities (attitude > 0.2) give periodic `civ_report` intel contacts on hidden
+  enemy troops within 1200 px. Captured cities need a **water works** within 1500 px, else attitude
+  drains (−0.02/s) instead of recovering (+0.002/s).
+- **Event card overlay** (`scripts/eventcards.gd`): full-screen decision cards auto-show for team 0 while
+  cards are pending: siege ROE, enemy agent captured (interrogate / exchange / release), enemy squad
+  surrender offer (accept / reject). Crime options carry an explicit red **WAR CRIME WARNING**.
+- **Intelligence Agency** (`scripts/agents.gd`, `content/agency.gd`, menu **I** in `agencyview.gd`):
+  recruit field agents (requires **Field Agents** tech, $120, limit 4, covers civil/worker/refugee).
+  Missions: **Reconnaissance** (20 s: every 5 s reports enemy units within 650 px and tech status to
+  IntelStore; plain data only), **Sabotage** (18 s, success = 0.80 +0.06·XP −0.5·enemy security, +0.1
+  with Double Agents): depot/factory/refinery take 70 % damage and lose 120 ammo + 60 fuel; airfield
+  grounded 45 s (meta, air ops later); power/substation/comms/water take 75 % damage; jammer unit
+  disabled 30 s; vehicles damaged and immobilized 20 s; **Propaganda** (+0.2 own / −0.1 enemy attitude),
+  **Tech Theft** (+40 research + report), **Counter-Intelligence** (+0.25 security 60 s).
+  Detection chance = 0.05 + 0.04 per nearby enemy unit (≤4) + 0.30·enemy security − 0.04·XP (cover
+  modifiers); accumulated detection exposes the agent to IntelStore; enemy units within 150 px capture.
+  Captured agent card options: interrogate (agent spent, +intel report), exchange (+$40, agent returns),
+  release (+reputation). The agency menu lists only own agents/missions and never exposes enemy objects
+  or hidden positions.
+- **Infrastructure** (`scripts/infra.gd`, new buildings, engineer keys in brackets): **Power Plant** (3×3,
+  gen 12, `[`), **Substation** (2×2, `]`), **Comms Tower** (2×2, radio relay 1400 px, `;`),
+  **Water Works** (3×3, `'`), **POW Camp** (4×3, cap 24, `\`). Teams that never built infrastructure
+  stay on legacy direct power with no penalty. Once on the grid: gen = 12/plant + 6 HQ backup;
+  load = 0.5/building + 0.35/unit; blackout = 1 − gen/load — above 50 % unserved → **production −30 %**
+  and **all radio ranges ×0.5** (units, HQ, depots, labs, stations, comms towers), with HUD warning.
+  A comms tower acts as a radio relay node that bridges edges beyond direct unit range; destroying it
+  cuts the link, rebuilding restores it. Rebuilding destroyed power plants restores the grid.
+- **Surrender, POW camps & war crimes** (`scripts/prisoners.gd`, module `prisoners`): a squad whose
+  surviving cohesion ≤ 0.25 and average fear ≥ 1.6 raises a white flag (`unit.surrendered = true`,
+  `state_name() == "surrendered"`, freezes and ignores orders) and the enemy gets a surrender offer card.
+  Accepting removes the squad, returns the men to the captor's holding and removes them from the
+  owner's men pool (officers tracked for squads with 3+ men). Prisoners assign to POW camps (24 cap,
+  overflow event). Camps tick per second: consume 0.02 food per prisoner; guards = friendly infantry
+  squads within 260 px, required = ceil(n/6) — unguarded/no-food camps lose ~20 % of prisoners per
+  escape event; an enemy unit within 230 px **liberates** the whole camp. **Interrogate** creates
+  `pow_report` intel (80 % confidence with an officer, 65 % without; plus `pow_tech`); **mistreat**
+  sets `condemned`, reputation −0.4 and records `pow_mistreatment`; release restores reputation.
+- **Tests (16 suites / 847 checks):** selftest 226, mapdefs 15, bus 7, tech 42, terrain 49, comms 22,
+  intel 31, links 22, people 29, logistics 12, **civilians 37**, **agents 40**, **infra_prisoners 40**,
+  mapcheck 150, mapcheck_giant 120, duel 5/5.
+- **Live (alpha12, pck `594b28ad…`):** remote == local (HTTP 200), JS_ERRORS []; QA `TL_W5`: siege card
+  `cards 1 / sieges 1` rendered clean (all six options, risk labels, crime warnings), agency menu
+  `agency_open True / agents 1`; vision caught missing-glyph `→` boxes in the agency menu, replaced
+  with ASCII `->` and re-verified clean. Perf note: the passing run measured BOOT 30.5 s / steady 5 fps /
+  proc 419 ms **while the Pi was under load average ~8.4 with another Godot at >200 % CPU**, so those
+  numbers are not comparable to the alpha11 baseline (19.9 s / 8 fps / 301 ms) — re-baseline when idle.
+  `webtest.py` now enables page focus emulation and retries DEPLOY clicks (slow boots had dropped
+  clicks); Python tooling (`tools/webtest.py`) is not part of the deploy repo.
+- **Still open:** AI never answers ROE cards / uses agency / builds infrastructure or POW camps; no
+  sabotage target-picker UI yet (sabotage runs via API/field order); prohibited weapons are not gated
+  behind an approval tech (always selectable, explicit warning); no white-flag 3D visual or POW camp UI
+  panel (camp state via code/API); airfield "grounded" is only stored (no air ops yet); no exchange with
+  the enemy; civilians are abstract (no refugee columns); engineers repairing damaged (not destroyed)
+  infrastructure uses existing repair paths untested; giant map has no preplaced infrastructure.
+
 ## Controls & HUD (touch-first iPad)
 - **Camera rotation**: Q/E keys, HUD `⟲ ⟳` buttons (touch), and **two-finger twist** on touch
   screens; `+ −` zoom buttons and pinch zoom; 2-finger pan unchanged. New `zoom`/`yaw` state in `__tl`.

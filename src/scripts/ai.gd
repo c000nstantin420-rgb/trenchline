@@ -15,6 +15,7 @@ var _drone_t: float = 12.0
 var _depot_cell: Vector2i = Vector2i(-1, -1)
 var _techlab_cell: Vector2i = Vector2i(-1, -1)
 var _agent_cd: float = 0.0
+var _air_cd: float = 0.0
 var _engineer_task: int = 0
 var _rng := RandomNumberGenerator.new()
 var _fpv_t: float = 20.0
@@ -82,6 +83,7 @@ func _think() -> void:
 		_do_production(own, hq)
 	_do_research(own, hq)
 	_do_agents(own, hq)
+	_do_air(own, hq)
 	_do_mines(own, hq)
 	_do_engineers(own, hq)
 	_do_logistics(own)
@@ -121,6 +123,74 @@ func _has_building(kind: String) -> bool:
 	return false
 
 
+func _air_point() -> Vector2:
+	var fp: Vector2 = game.front_point(team)
+	if game.intel != null:
+		var best = null
+		var best_d: float = 1e12
+		for rec in game.intel.contacts(team):
+			var p: Vector2 = rec["pos"]
+			var d: float = p.distance_to(fp)
+			if d < best_d:
+				best_d = d
+				best = p
+		if best != null and best_d < 3200.0:
+			return best
+	var mid: Vector2 = game.world.center()
+	return game.world.nearest_free_point(fp + (mid - fp).normalized() * 520.0)
+
+
+func _do_air(own: Array, _hq) -> void:
+	if game.air == null or game.time_s < _air_cd:
+		return
+	_air_cd = game.time_s + 20.0
+	var af = game.air.airfield_of(team)
+	if af == null:
+		return
+	var airs: Array = []
+	for u in own:
+		if u.role == "air" and str(u.kind) in ["heli_atk", "heli_transport", "jet_strike"]:
+			airs.append(u)
+	var tech_ok: bool = game.tech != null and game.tech.has(team, "air_superiority")
+	if airs.is_empty():
+		if tech_ok and float(game.pools[team].get("cash", 0.0)) > 280.0 and float(game.pools[team].get("fuel", 0.0)) > 160.0:
+			game.queue_build(team, "jet_strike", true)
+		elif float(game.pools[team].get("cash", 0.0)) > 200.0 and float(game.pools[team].get("fuel", 0.0)) > 120.0:
+			game.queue_build(team, "heli_atk", true)
+		return
+	if not game.air.crew_present(team, af):
+		var crew = null
+		var cd: float = 1e12
+		for u in own:
+			if u.role == "inf" and u.order.get("type", "idle") in ["idle", "hold"]:
+				var d: float = u.position.distance_to(af.position)
+				if d < cd:
+					cd = d
+					crew = u
+		if crew != null and cd < 1800.0:
+			crew.order_move(game.world.nearest_free_point(af.position + Vector2(70.0, 55.0)), true)
+		return
+	if float(game.pools[team].get("fuel", 0.0)) < 40.0:
+		return
+	var pt: Vector2 = _air_point()
+	for u in airs:
+		if game.air.unit_has_op(u) != null:
+			continue
+		match str(u.kind):
+			"jet_strike":
+				if game.air.launch(team, u, "CAP" if game.air.active_for(team) == 0 else "STRIKE", {"pos": pt}).is_empty():
+					continue
+				return
+			"heli_atk":
+				if game.air.launch(team, u, "STRIKE", {"pos": pt}).is_empty():
+					continue
+				return
+			"heli_transport":
+				if game.air.launch(team, u, "RECON", {"pos": pt}).is_empty():
+					continue
+				return
+
+
 func _do_agents(_own: Array, _hq) -> void:
 	if game.agents == null or game.tech == null or not game.tech.has(team, "agents"):
 		return
@@ -150,7 +220,7 @@ func _do_research(_own: Array, _hq) -> void:
 		return
 	var t: int = team
 	if str(game.tech.cur[t]) == "":
-		var order: Array = ["logistics", "drone_range", "armor_plates", "apfsds", "agents", "sabotage", "counter_intel", "signal_jam", "fiber_drone", "fiber_jam"]
+		var order: Array = ["logistics", "drone_range", "armor_plates", "apfsds", "agents", "sabotage", "counter_intel", "air_superiority", "signal_jam", "fiber_drone", "fiber_jam"]
 		for id in order:
 			if game.tech.can_start(t, str(id)):
 				game.tech.start_research(t, str(id))

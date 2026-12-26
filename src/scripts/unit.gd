@@ -366,6 +366,9 @@ func order_move(pos: Vector2, attack: bool = false, keep_route: bool = false) ->
 	if role == "air" and kind == "fpv":
 		order_kamikaze(pos)
 		return
+	if role == "air" and kind in ["heli_atk", "jet_strike"] and game != null and game.air != null:
+		game.air.player_launch(team, self, "STRIKE", {"pos": pos})
+		return
 	if game != null and game._queuing() and str(order.get("type", "idle")) not in ["idle", "hold"]:
 		if order_q.size() < 8:
 			order_q.append({"type": "attack_move" if attack else "move", "pos": pos})
@@ -1281,6 +1284,8 @@ func _update_combat(dt: float) -> void:
 
 
 func _has_los_to(t) -> bool:
+	if t.get("role") == "air":
+		return true
 	var other_cell: Vector2i = game.world.cell_of(t.position)
 	return game.world.los(cell(), other_cell)
 
@@ -1307,7 +1312,7 @@ func _acquire():
 			if str(w.get("kind", "")) == "arty":
 				ok = true
 				break
-			if game.world.los(my_cell, e.cell()):
+			if e.role == "air" or game.world.los(my_cell, e.cell()):
 				ok = true
 				break
 		if not ok:

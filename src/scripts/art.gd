@@ -314,7 +314,7 @@ static func unit_tex(kind: String, team: int) -> Texture2D:
 	var base: Color = tc[1]
 	var hi: Color = tc[2]
 	var acc: Color = Data.TEAM_COLORS[team] if team >= 0 else C_NEUTRAL
-	if kind in ["rifle", "engineer", "at"]:
+	if kind in ["rifle", "engineer", "at", "manpads"]:
 		return soldier_tex(team)
 	var img: Image
 	match kind:
@@ -410,6 +410,42 @@ static func unit_tex(kind: String, team: int) -> Texture2D:
 			_line(img, 2, 9, 12, 15, 2, Color("#2a2c30"))
 			_rect(img, 8, 7, 8, 4, hi)
 			_rect(img, 14, 8, 3, 2, acc)
+		"heli_atk":
+			img = Image.create(46, 24, false, Image.FORMAT_RGBA8)
+			img.fill(Color(0, 0, 0, 0))
+			_line(img, 6, 4, 38, 4, 2, Color("#2a2c30"))
+			_rect(img, 20, 3, 3, 3, hi)
+			_rect(img, 34, 9, 9, 2, dark)
+			_rect(img, 8, 9, 26, 9, base)
+			_rect(img, 8, 9, 26, 2, hi)
+			_rect(img, 30, 10, 7, 6, Color("#9fc3d9"))
+			_rect(img, 12, 18, 2, 3, dark)
+			_rect(img, 28, 18, 2, 3, dark)
+			_rect(img, 10, 20, 22, 2, Color("#2a2c30"))
+			_rect(img, 12, 13, 6, 3, acc)
+			_rect(img, 24, 13, 6, 3, acc)
+		"heli_transport":
+			img = Image.create(46, 24, false, Image.FORMAT_RGBA8)
+			img.fill(Color(0, 0, 0, 0))
+			_line(img, 5, 4, 40, 4, 2, Color("#2a2c30"))
+			_rect(img, 20, 3, 3, 3, hi)
+			_rect(img, 34, 10, 10, 3, dark)
+			_rect(img, 6, 8, 30, 11, base)
+			_rect(img, 6, 8, 30, 2, hi)
+			_rect(img, 31, 10, 5, 6, Color("#9fc3d9"))
+			_rect(img, 12, 12, 16, 2, acc)
+			_rect(img, 11, 19, 2, 3, dark)
+			_rect(img, 30, 19, 2, 3, dark)
+		"jet_strike":
+			img = Image.create(46, 24, false, Image.FORMAT_RGBA8)
+			img.fill(Color(0, 0, 0, 0))
+			_line(img, 14, 12, 28, 3, 3, hi)
+			_line(img, 14, 12, 28, 21, 3, hi)
+			_rect(img, 8, 10, 30, 4, base)
+			_rect(img, 38, 10, 6, 4, acc)
+			_line(img, 12, 12, 4, 8, 2, dark)
+			_line(img, 12, 12, 4, 16, 2, dark)
+			_rect(img, 24, 9, 6, 6, Color("#9fc3d9"))
 		"jammer":
 			img = Image.create(40, 28, false, Image.FORMAT_RGBA8)
 			img.fill(Color(0, 0, 0, 0))

@@ -54,4 +54,9 @@ const TECHS := {
 		"cost": {"research": 70.0}, "time": 35.0, "prereq": ["agents"],
 		"effects": {"unlock": 1.0},
 	},
+	"air_superiority": {
+		"name": "Air Superiority", "desc": "Unlocks Strike Jets and CAP missions (active in Wave 6).",
+		"cost": {"research": 70.0, "cash": 100.0}, "time": 40.0, "prereq": ["logistics"],
+		"effects": {"unlock": 1.0},
+	},
 }

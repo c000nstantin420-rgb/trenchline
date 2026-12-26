@@ -1327,7 +1327,14 @@ func _sync_units() -> void:
 			continue
 		var alt: float = 0.0
 		if u.role == "air":
-			alt = 2.6 if u.kind == "recon" else 1.9
+			if u.kind == "recon":
+				alt = 2.6
+			elif u.kind in ["heli_atk", "heli_transport"]:
+				alt = 2.3
+			elif u.kind == "jet_strike":
+				alt = 4.2
+			else:
+				alt = 1.9
 		root.position = Vector3(u.position.x / TS, ground_y(u.position) + alt, u.position.y / TS)
 		var hull: Node3D = ent.get("hull", null)
 		if hull != null and not u.has_turret:
@@ -1441,6 +1448,46 @@ func _make_unit(u) -> Dictionary:
 			_box(hull, Vector3(0.20, 0.10, 0.20), Vector3(-0.18, 1.72, 0), acc)
 			_cyl(hull, 0.16, 0.05, Vector3(-0.18, 1.38, 0.18), steel, Vector3(0.45, 0, 0))
 			_wheels(hull, 3, 0.38, 0.26, 0.14, 0.12, dark)
+		"heli_atk":
+			_box(hull, Vector3(1.45, 0.55, 0.55), Vector3(0, 0.45, 0), tmat)
+			_box(hull, Vector3(0.42, 0.30, 0.48), Vector3(0.62, 0.52, 0), dark)
+			_box(hull, Vector3(1.0, 0.12, 0.12), Vector3(-1.05, 0.50, 0), tmat)
+			_box(hull, Vector3(0.12, 0.40, 0.06), Vector3(-1.48, 0.68, 0), acc)
+			_box(hull, Vector3(0.7, 0.14, 0.18), Vector3(0.15, 0.22, 0.42), dark)
+			_box(hull, Vector3(0.7, 0.14, 0.18), Vector3(0.15, 0.22, -0.42), dark)
+			_box(hull, Vector3(1.1, 0.05, 0.07), Vector3(0, 0.05, 0.34), steel)
+			_box(hull, Vector3(1.1, 0.05, 0.07), Vector3(0, 0.05, -0.34), steel)
+			var hr := _cyl(hull, 1.7, 0.04, Vector3(0.0, 0.98, 0), dark)
+			ent["rotors"].append(hr)
+			var tr := _cyl(hull, 0.28, 0.03, Vector3(-1.45, 0.72, 0.10), steel)
+			tr.rotation.x = PI * 0.5
+			ent["rotors"].append(tr)
+			_box(hull, Vector3(0.10, 0.10, 0.50), Vector3(0.42, 0.52, 0.46), acc)
+			_box(hull, Vector3(0.10, 0.10, 0.50), Vector3(0.42, 0.52, -0.46), acc)
+		"heli_transport":
+			_box(hull, Vector3(1.8, 0.75, 0.72), Vector3(0, 0.58, 0), tmat)
+			_box(hull, Vector3(0.45, 0.38, 0.62), Vector3(0.82, 0.64, 0), dark)
+			_box(hull, Vector3(1.1, 0.13, 0.13), Vector3(-1.20, 0.62, 0), tmat)
+			_box(hull, Vector3(0.12, 0.45, 0.06), Vector3(-1.72, 0.82, 0), acc)
+			_box(hull, Vector3(0.9, 0.5, 0.02), Vector3(0.15, 0.62, 0.365), steel)
+			_box(hull, Vector3(0.9, 0.50, 0.02), Vector3(0.15, 0.62, -0.365), steel)
+			_box(hull, Vector3(1.3, 0.05, 0.07), Vector3(0, 0.05, 0.42), steel)
+			_box(hull, Vector3(1.3, 0.05, 0.07), Vector3(0, 0.05, -0.42), steel)
+			var hr2 := _cyl(hull, 1.95, 0.04, Vector3(0.0, 1.05, 0), dark)
+			ent["rotors"].append(hr2)
+			var tr2 := _cyl(hull, 0.30, 0.03, Vector3(-1.68, 0.86, 0.10), steel)
+			tr2.rotation.x = PI * 0.5
+			ent["rotors"].append(tr2)
+		"jet_strike":
+			_box(hull, Vector3(2.1, 0.32, 0.38), Vector3(0, 0.34, 0), steel)
+			_box(hull, Vector3(0.55, 0.26, 0.30), Vector3(0.98, 0.38, 0), dark)
+			_box(hull, Vector3(0.26, 0.16, 0.24), Vector3(1.18, 0.50, 0), acc)
+			_box(hull, Vector3(0.95, 0.07, 1.5), Vector3(-0.15, 0.33, 0.86), tmat, Vector3(0, 0.42, 0))
+			_box(hull, Vector3(0.95, 0.07, 1.5), Vector3(-0.15, 0.33, -0.86), tmat, Vector3(0, -0.42, 0))
+			_box(hull, Vector3(0.5, 0.07, 0.75), Vector3(-0.85, 0.55, 0.38), tmat, Vector3(0, 0.45, 0.35))
+			_box(hull, Vector3(0.5, 0.07, 0.75), Vector3(-0.85, 0.55, -0.38), tmat, Vector3(0, -0.45, 0.35))
+			_box(hull, Vector3(0.65, 0.10, 0.22), Vector3(-0.95, 0.34, 0), acc)
+			_box(hull, Vector3(0.60, 0.16, 0.26), Vector3(0.30, 0.52, 0), dark)
 		"recon":
 			_box(hull, Vector3(0.5, 0.1, 0.5), Vector3(0, 0.0, 0), steel)
 			_box(hull, Vector3(0.2, 0.08, 0.2), Vector3(0, 0.07, 0), acc)

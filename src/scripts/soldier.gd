@@ -191,10 +191,11 @@ func _combat(dt: float) -> void:
 	var d: float = maxf(0.0, position.distance_to(tp) - tr * 0.5)
 	if d > range_px():
 		return
-	_try_grenade(d)
+	if wclass != "manpads":
+		_try_grenade(d)
 	if d < 20.0:
 		return
-	if sq.garrison == null:
+	if sq.garrison == null and target.get("role") != "air":
 		if not game.world.los(cell(), game.world.cell_of(tp)):
 			return
 	if target != aim_target:
@@ -270,6 +271,8 @@ func _try_grenade(d: float) -> void:
 
 func _can_engage(t) -> bool:
 	var t_role = t.get("role")
+	if wclass == "manpads":
+		return t_role == "air"
 	if t_role == "inf":
 		return wclass != "at"
 	if t_role == "veh":
@@ -288,7 +291,7 @@ func _pick_target(ord_t):
 	var best = null
 	var best_d: float = 1e12
 	var my_cell: Vector2i = cell()
-	if wclass != "at":
+	if wclass != "at" and wclass != "manpads":
 		for e in game.soldiers_near(position, wr + 16.0):
 			if not e.alive or e.team == team:
 				continue
@@ -318,7 +321,7 @@ func _pick_target(ord_t):
 		var d2: float = maxf(0.0, position.distance_to(e.position) - e.radius * 0.5)
 		if d2 > wr:
 			continue
-		if not game.world.los(my_cell, e.cell()):
+		if e.role != "air" and not game.world.los(my_cell, e.cell()):
 			continue
 		if d2 < best_d:
 			best_d = d2

@@ -87,6 +87,7 @@ const ORDER_TIPS := {
 	"comms_tower": "Build a Comms Tower (radio relay 1400) — ; key.",
 	"water_works": "Build a Water Works (keeps captured cities calm) — ' key.",
 	"pow_camp": "Build a POW Camp (cap 24, needs guards + food) — \\ key.",
+	"airfield": "Build an Airfield — , key. Aircraft need Airfield + ground crew (infantry within 340 px) + fuel.",
 }
 
 const ORDER_DEFS := [
@@ -769,7 +770,7 @@ func _buildBuildPanel() -> void:
 		tb.focus_mode = Control.FOCUS_NONE
 		tb.add_theme_font_size_override("font_size", 11)
 		_style_btn(tb)
-		tb.custom_minimum_size = Vector2(76, 26)
+		tb.custom_minimum_size = Vector2(64, 26)
 		tb.pressed.connect(_on_tab.bind(i))
 		tabs.add_child(tb)
 		tab_buttons.append(tb)
@@ -842,7 +843,7 @@ func _buildMenu() -> void:
 	var sp := Control.new()
 	sp.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	head.add_child(sp)
-	var ver := _lbl("v2.0.0-alpha12 · Giant Front", 12, Color(0.45, 0.52, 0.58))
+	var ver := _lbl("v2.0.0-alpha13 · Giant Front", 12, Color(0.45, 0.52, 0.58))
 	ver.size_flags_vertical = Control.SIZE_SHRINK_END
 	head.add_child(ver)
 	var sub := _lbl("Modern Warfare RTS — Supply Lines · Trenches · Steel", 12, Color(0.78, 0.85, 0.9))
@@ -1423,19 +1424,19 @@ func _mode_text() -> String:
 			return "MODE: BRIDGE — drag across water"
 		"demolish":
 			return "MODE: DEMOLISH — drag across a bridge"
-		"depot", "bunker", "techlab", "aidpost", "training", "power_plant", "substation", "comms_tower", "water_works", "pow_camp":
+		"depot", "bunker", "techlab", "aidpost", "training", "power_plant", "substation", "comms_tower", "water_works", "pow_camp", "airfield":
 			return "MODE: " + str(Data.BUILDINGS[game.mode]["name"]).to_upper() + " — tap a free spot"
 	return ""
 
 
 func _refresh_top() -> void:
 	var pool: Dictionary = game.pools[0]
-	var rates: Dictionary = {"fuel": 0.0, "ammo": 0.0, "men": 0.0, "cash": 0.0, "research": 0.0}
+	var rates: Dictionary = {"fuel": 0.0, "ammo": 0.0, "men": 0.0, "cash": 0.0, "research": 0.0, "food": 0.0}
 	for b in game.world.buildings:
 		if b.alive and b.team == 0:
 			var inc: Dictionary = b.def.get("income", {})
 			for k in inc.keys():
-				rates[k] = float(rates[k]) + float(inc[k])
+				rates[k] = float(rates.get(k, 0.0)) + float(inc[k])
 	lbl_fuel.text = "FUEL %d  +%.1f/s" % [int(pool["fuel"]), float(rates["fuel"])]
 	lbl_ammo.text = "AMMO %d  +%.1f/s" % [int(pool["ammo"]), float(rates["ammo"])]
 	lbl_men.text = "MEN %d  +%.1f/s" % [int(pool["men"]), float(rates["men"])]

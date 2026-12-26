@@ -12,6 +12,7 @@ const CiviliansScript = preload("res://scripts/civilians.gd")
 const AgentsScript = preload("res://scripts/agents.gd")
 const InfraScript = preload("res://scripts/infra.gd")
 const PrisonersScript = preload("res://scripts/prisoners.gd")
+const AirScript = preload("res://scripts/air.gd")
 ## Game.gd — root controller: simulation, combat, logistics, camera, input.
 
 const Data = preload("res://scripts/data.gd")
@@ -133,6 +134,7 @@ var civilians = null
 var agents = null
 var infra = null
 var prisoners = null
+var air = null
 var mods: Dictionary = {}
 var _qa_mode: bool = false
 var _qa_t: float = 0.0
@@ -161,8 +163,202 @@ func _qa_tick(delta: float) -> void:
 			_qa_siege_demo()
 		elif cmd == "agency":
 			_qa_agency_demo()
+		elif cmd == "air":
+			_qa_air_demo()
+		elif cmd == "airtrans":
+			_qa_air_trans_demo()
 		else:
 			_qa_fire_demo()
+
+
+func _squad_wounded(sq) -> bool:
+	if sq == null or not is_instance_valid(sq) or sq.role != "inf":
+		return false
+	for s in sq.soldiers:
+		if s.alive and (float(s.bleeding) > 0.0 or not s.injuries.is_empty()):
+			return true
+	return false
+
+
+func _air_hotkey(n: int) -> void:
+	if air == null or state != "play" or hud == null:
+		return
+	var sel_air = null
+	var sel_inf = null
+	for u in sel:
+		if not is_instance_valid(u) or not u.alive or int(u.team) != 0:
+			continue
+		if u.role == "air" and sel_air == null and str(u.kind) in ["heli_atk", "heli_transport", "jet_strike"]:
+			sel_air = u
+		elif u.role == "inf":
+			sel_inf = u
+	var pos: Vector2 = mouse_world
+	if pos == Vector2.ZERO:
+		pos = cam_target
+	match n:
+		1:
+			if sel_air != null and str(sel_air.kind) in ["heli_atk", "jet_strike"]:
+				air.player_launch(0, sel_air, "STRIKE", {"pos": pos})
+			else:
+				notify("F1: select a helicopter or strike jet, cursor at target", Color(1.0, 0.75, 0.45))
+		2:
+			if sel_air != null:
+				air.player_launch(0, sel_air, "RECON", {"pos": pos})
+			else:
+				notify("F2: select an aircraft, cursor at recon point", Color(1.0, 0.75, 0.45))
+		3:
+			if sel_air != null and str(sel_air.kind) == "jet_strike":
+				air.player_launch(0, sel_air, "CAP", {"pos": pos})
+			else:
+				notify("F3: select a Strike Jet, cursor at patrol point", Color(1.0, 0.75, 0.45))
+		4:
+			var heli = sel_air if (sel_air != null and str(sel_air.kind) == "heli_transport") else null
+			if heli == null:
+				for u in units:
+					if u.alive and int(u.team) == 0 and str(u.kind) == "heli_transport" and air.unit_has_op(u) == null:
+						heli = u
+						break
+			var cargo = sel_inf
+			if cargo == null and heli != null:
+				var best_d: float = 700.0
+				for u in units:
+					if u.alive and int(u.team) == 0 and u.role == "inf" and air.unit_has_op(u) == null:
+						var d: float = u.position.distance_to(heli.position)
+						if d < best_d:
+							best_d = d
+							cargo = u
+			if heli != null and cargo != null:
+				air.player_launch(0, heli, "TRANSPORT", {"cargo": cargo, "pos": pos})
+			else:
+				notify("F4: need an idle Transport Helicopter and infantry squad", Color(1.0, 0.75, 0.45))
+		5:
+			var heli2 = sel_air if (sel_air != null and str(sel_air.kind) == "heli_transport") else null
+			if heli2 == null:
+				for u in units:
+					if u.alive and int(u.team) == 0 and str(u.kind) == "heli_transport" and air.unit_has_op(u) == null:
+						heli2 = u
+						break
+			var sq = sel_inf if _squad_wounded(sel_inf) else null
+			if sq == null and heli2 != null:
+				var best_d2: float = 1400.0
+				for u in units:
+					if u.alive and int(u.team) == 0 and u.role == "inf" and _squad_wounded(u):
+						var d2: float = u.position.distance_to(heli2.position)
+						if d2 < best_d2:
+							best_d2 = d2
+							sq = u
+			if heli2 != null and sq != null:
+				air.player_launch(0, heli2, "EVAC", {"target": sq})
+			else:
+				notify("F5: need an idle Transport Helicopter and a wounded friendly squad", Color(1.0, 0.75, 0.45))
+
+
+func _qa_air_prep() -> Dictionary:
+	if hud == null or air == null:
+		return {}
+	if hud.tech_open:
+		hud.toggle_tech()
+	if hud.tac_open:
+		hud.toggle_tac()
+	if hud.agency_open:
+		hud.toggle_agency()
+	if civilians != null:
+		while not civilians.pending[0].is_empty():
+			civilians.choose_card(int(civilians.pending[0][0]["id"]), "wait")
+	if tech != null:
+		tech.done[0]["air_superiority"] = true
+	pools[0]["fuel"] = 1200.0
+	pools[0]["ammo"] = 1200.0
+	pools[0]["cash"] = 1200.0
+	pools[0]["men"] = 800.0
+	var af = _airfield_b(0)
+	if af == null:
+		var hq = hq_of(0)
+		if hq != null:
+			var c0: Vector2i = world.cell_of(hq.position + Vector2(260.0, 80.0))
+			for dy in range(-10, 11):
+				for dx in range(-10, 11):
+					if world.can_place("airfield", c0.x + dx, c0.y + dy):
+						af = world.add_building("airfield", c0.x + dx, c0.y + dy, 0)
+						break
+				if af != null:
+					break
+	if af == null:
+		return {}
+	var has_crew: bool = false
+	for u in units:
+		if u.alive and int(u.team) == 0 and u.role == "inf" and u.position.distance_to(af.position) <= 340.0:
+			has_crew = true
+			break
+	if not has_crew:
+		spawn_unit("rifle", 0, world.nearest_free_point(af.position + Vector2(70.0, 70.0)))
+	for k in ["heli_atk", "heli_transport", "jet_strike"]:
+		var has_k: bool = false
+		for u in units:
+			if u.alive and int(u.team) == 0 and str(u.kind) == k and u.position.distance_to(af.position) <= 900.0:
+				has_k = true
+				break
+		if not has_k:
+			var ku = spawn_unit(k, 0, world.nearest_free_point(af.position + Vector2(-60.0 - 40.0 * float(k.length()), 60.0)))
+			ku.order_hold()
+	return {"af": af}
+
+
+func _qa_air_demo() -> void:
+	var pr: Dictionary = _qa_air_prep()
+	if pr.is_empty():
+		return
+	var af = pr["af"]
+	var w = world
+	var tp: Vector2 = w.nearest_free_point(Vector2(clampf(af.position.x + 1650.0, 120.0, Data.map_px().x - 120.0), clampf(af.position.y + 480.0, 120.0, Data.map_px().y - 120.0)))
+	var has_t: bool = false
+	for u in units:
+		if u.alive and int(u.team) == 1 and u.position.distance_to(tp) <= 180.0:
+			has_t = true
+			break
+	if not has_t:
+		var tg = spawn_unit("truck", 1, tp)
+		tg.position = tp
+		var tgi = spawn_unit("rifle", 1, w.nearest_free_point(tp + Vector2(55.0, 25.0)))
+		tgi.position = w.nearest_free_point(tp + Vector2(55.0, 25.0))
+	for u in units:
+		if u.alive and int(u.team) == 0 and u.role == "air" and air.unit_has_op(u) == null:
+			if str(u.kind) == "jet_strike":
+				air.launch(0, u, "STRIKE", {"pos": tp})
+			elif str(u.kind) == "heli_atk":
+				air.launch(0, u, "STRIKE", {"pos": tp})
+	cam_target = af.position.lerp(tp, 0.4)
+	cam_zoom = 1.25
+	notify("QA: air strike launched", Color(0.65, 0.9, 1.0))
+
+
+func _qa_air_trans_demo() -> void:
+	var pr: Dictionary = _qa_air_prep()
+	if pr.is_empty():
+		return
+	var af = pr["af"]
+	var w = world
+	var dest: Vector2 = w.nearest_free_point(Vector2(clampf(af.position.x - 1150.0, 120.0, Data.map_px().x - 120.0), clampf(af.position.y + 520.0, 120.0, Data.map_px().y - 120.0)))
+	var heli = null
+	for u in units:
+		if u.alive and int(u.team) == 0 and str(u.kind) == "heli_transport" and air.unit_has_op(u) == null:
+			heli = u
+			break
+	if heli == null:
+		heli = spawn_unit("heli_transport", 0, w.nearest_free_point(af.position + Vector2(-90.0, 60.0)))
+	var cargo = null
+	for u in units:
+		if u.alive and int(u.team) == 0 and u.role == "inf" and u.position.distance_to(af.position) <= 650.0:
+			cargo = u
+			break
+	if cargo == null:
+		cargo = spawn_unit("rifle", 0, w.nearest_free_point(af.position + Vector2(-70.0, 90.0)))
+	if air.launch(0, heli, "TRANSPORT", {"cargo": cargo, "pos": dest}).is_empty():
+		notify("QA airtrans: " + air.last_error, Color(1.0, 0.6, 0.4))
+		return
+	cam_target = af.position.lerp(dest, 0.5)
+	cam_zoom = 1.15
+	notify("QA: transport helicopter launched", Color(0.65, 0.9, 1.0))
 
 
 func _qa_siege_demo() -> void:
@@ -372,7 +568,7 @@ func _web_status(delta: float) -> void:
 		return
 	_web_t = 0.5
 	var d: Dictionary = {
-		"v": "2.0.0-alpha12", "map": str(Data.MAP_ID), "mw": int(Data.MAPW), "mh": int(Data.MAPH), "state": state, "cash": int(pools[0].get("cash", 0.0)), "research": int(pools[0].get("research", 0.0)), "tech_open": bool(hud != null and hud.tech_open), "tac_open": bool(hud != null and hud.tac_open), "fires": int(terrain.stats()["fires"]) if terrain != null else 0, "scars": int(terrain.stats()["scars"]) if terrain != null else 0, "contacts": int(intel.contacts(0).size()) if intel != null else 0, "alerts": int(intel.alerts_for(0).size()) if intel != null else 0, "links": int(links.links.size()) if links != null else 0, "auto_fires": int(links.auto_fires) if links != null else 0, "jam_events": int(comms.jam_events) if comms != null else 0, "auto_routes": int(logistics.auto_routes) if logistics != null else 0, "cards": int(civilians.pending[0].size()) if civilians != null else 0, "sieges": int(civilians.stats()["sieges"]) if civilians != null else 0, "pows": int(prisoners.pows_held[0]) if prisoners != null else 0, "agents": int(agents.agents_of(0).size()) if agents != null else 0, "blackout": snappedf(float(infra.blackout[0]), 0.01) if infra != null else 0.0, "agency_open": bool(hud != null and hud.agency_open), "t": snappedf(time_s, 0.1), "units": units.size(),
+		"v": "2.0.0-alpha13", "map": str(Data.MAP_ID), "mw": int(Data.MAPW), "mh": int(Data.MAPH), "state": state, "cash": int(pools[0].get("cash", 0.0)), "research": int(pools[0].get("research", 0.0)), "tech_open": bool(hud != null and hud.tech_open), "tac_open": bool(hud != null and hud.tac_open), "fires": int(terrain.stats()["fires"]) if terrain != null else 0, "scars": int(terrain.stats()["scars"]) if terrain != null else 0, "contacts": int(intel.contacts(0).size()) if intel != null else 0, "alerts": int(intel.alerts_for(0).size()) if intel != null else 0, "links": int(links.links.size()) if links != null else 0, "auto_fires": int(links.auto_fires) if links != null else 0, "jam_events": int(comms.jam_events) if comms != null else 0, "auto_routes": int(logistics.auto_routes) if logistics != null else 0, "cards": int(civilians.pending[0].size()) if civilians != null else 0, "sieges": int(civilians.stats()["sieges"]) if civilians != null else 0, "pows": int(prisoners.pows_held[0]) if prisoners != null else 0, "agents": int(agents.agents_of(0).size()) if agents != null else 0, "blackout": snappedf(float(infra.blackout[0]), 0.01) if infra != null else 0.0, "agency_open": bool(hud != null and hud.agency_open), "air_ops": int(air.ops.size()) if air != null else 0, "air_strikes": int(air.strikes_warned) if air != null else 0, "air_landed": int(air.landed_refueled) if air != null else 0, "air_transports": int(air.transports_done) if air != null else 0, "air_shotdown": int(air.shot_down) if air != null else 0, "t": snappedf(time_s, 0.1), "units": units.size(),
 		"fps": int(Engine.get_frames_per_second()), "winner": winner,
 		"vp0": snappedf(float(vp[0]), 0.1), "vp1": snappedf(float(vp[1]), 0.1),
 		"kills0": int(stats.get("kills", [0, 0])[0]), "yaw": cam_yaw, "zoom": cam_zoom, "mode": mode, "sel": sel.size(), "end_reason": end_reason, "vp": [float(vp[0]), float(vp[1])], "zones": _zones_summary(), "tut": tutorial_index(), "prog0": [float(world.zones[0]["prog"]), int(world.zones[0]["prog_team"])] if world.zones.size() > 0 else [], "pools": [int(pools[0]["fuel"]), int(pools[0]["ammo"])],
@@ -480,6 +676,8 @@ func _register_mods() -> void:
 	register_mod("infra", infra)
 	prisoners = PrisonersScript.new()
 	register_mod("prisoners", prisoners)
+	air = AirScript.new()
+	register_mod("air", air)
 
 
 func register_mod(mname: String, m) -> void:
@@ -497,6 +695,17 @@ func _tick_mods(dt: float) -> void:
 		var m = mods.get(mname, null)
 		if m != null and m.has_method("tick"):
 			m.tick(dt)
+
+
+func has_airfield(team: int) -> bool:
+	return _airfield_b(team) != null
+
+
+func _airfield_b(team: int):
+	for b in world.buildings:
+		if b.alive and int(b.team) == team and b.kind == "airfield":
+			return b
+	return null
 
 
 func hq_of(team: int):
@@ -553,6 +762,8 @@ func start_game() -> void:
 		infra.reset()
 	if prisoners != null:
 		prisoners.reset()
+	if air != null:
+		air.reset()
 	for t0 in 2:
 		for k0 in pools[t0].keys():
 			pools[t0][k0] = float(pools[t0][k0]) * smul
@@ -767,6 +978,8 @@ func spawn_unit(kind: String, team: int, pos: Vector2):
 	units.append(u)
 	if u.role == "inf" and people != null:
 		people.training_on_spawn(u)
+	if u.role == "air" and u.kind in ["heli_atk", "heli_transport", "jet_strike"]:
+		u.order_hold()
 	return u
 	if u.role == "inf":
 		_build_sgrid()
@@ -1257,6 +1470,8 @@ func unit_visible_to(u, observer_team: int) -> bool:
 		return fog.explored_at(observer_team, gc)
 	if not fog.visible_pos(observer_team, u.position):
 		return false
+	if u.get("role") == "air" and str(u.kind) in ["heli_atk", "heli_transport", "jet_strike"]:
+		return true
 	var concealed: bool = false
 	var c: Vector2i = world.cell_of(u.position)
 	if bool(u.def.get("stealth", false)) and float(u.reveal_t) <= 0.0:
@@ -1539,7 +1754,11 @@ func _prod_tick(dt: float) -> void:
 				prod_timer[t] = 0.0
 			var hq = hq_of(t)
 			var pos: Vector2 = Data.map_center()
-			if hq != null:
+			if bool(Data.UNITS[id].get("airfield", false)):
+				var af = _airfield_b(t)
+				if af != null:
+					pos = world.nearest_free_point(af.position + Vector2(_rng.randf_range(-70.0, 70.0), _rng.randf_range(50.0, 90.0)))
+			if hq != null and pos == Data.map_center():
 				var dir: Vector2 = (Data.map_center() - hq.position).normalized()
 				pos = world.nearest_free_point(hq.position + dir * float(_rng.randf_range(150.0, 230.0)) + dir.rotated(PI * 0.5) * float(_rng.randf_range(-90.0, 90.0)))
 			var u = spawn_unit(id, t, pos)
@@ -1566,6 +1785,10 @@ func queue_build(team: int, id: String, silent: bool = false) -> bool:
 	if count + q.size() >= Data.unit_cap():
 		if not silent and team == 0:
 			notify("Unit cap reached (%d)" % Data.unit_cap(), Color(1, 0.75, 0.4))
+		return false
+	if bool(Data.UNITS[id].get("airfield", false)) and not has_airfield(team):
+		if not silent and team == 0:
+			notify("Requires an Airfield (engineer build: , key)", Color(1.0, 0.7, 0.45))
 		return false
 	var need_tech: String = str(Data.UNITS[id].get("tech", ""))
 	if need_tech != "" and tech != null and not tech.has(team, need_tech):
@@ -2386,7 +2609,7 @@ func set_mode(m: String) -> void:
 				notify("Build bridge: drag across the water", Color(0.9, 0.85, 0.7))
 			"demolish":
 				notify("Demolish: drag across a bridge span", Color(0.95, 0.8, 0.6))
-			"depot", "bunker", "techlab", "aidpost", "training", "power_plant", "substation", "comms_tower", "water_works", "pow_camp":
+			"depot", "bunker", "techlab", "aidpost", "training", "power_plant", "substation", "comms_tower", "water_works", "pow_camp", "airfield":
 				notify("Place " + str(Data.BUILDINGS[m]["name"]), Color(0.9, 0.85, 0.7))
 	_ghost_clear()
 
@@ -2408,7 +2631,7 @@ func _mode_click_press(pos: Vector2) -> void:
 		"attack_move", "move":
 			_order_at(pos, mode == "attack_move")
 			mode = ""
-		"depot", "bunker", "techlab", "aidpost", "training", "power_plant", "substation", "comms_tower", "water_works", "pow_camp":
+		"depot", "bunker", "techlab", "aidpost", "training", "power_plant", "substation", "comms_tower", "water_works", "pow_camp", "airfield":
 			var bdef: Dictionary = Data.BUILDINGS[mode]
 			var w: int = int(bdef["w"])
 			var h: int = int(bdef["h"])
@@ -2650,6 +2873,18 @@ func _input(event: InputEvent) -> void:
 			KEY_I:
 				if hud != null:
 					hud.toggle_agency()
+			KEY_COMMA:
+				set_mode("airfield")
+			KEY_F1:
+				_air_hotkey(1)
+			KEY_F2:
+				_air_hotkey(2)
+			KEY_F3:
+				_air_hotkey(3)
+			KEY_F4:
+				_air_hotkey(4)
+			KEY_F5:
+				_air_hotkey(5)
 			KEY_BRACKETLEFT:
 				set_mode("power_plant")
 			KEY_BRACKETRIGHT:
@@ -2908,7 +3143,7 @@ func _update_overlays() -> void:
 			break
 	# build ghost
 	fx.ghost = {}
-	if mode == "depot" or mode == "bunker" or mode == "techlab" or mode == "aidpost" or mode == "training" or mode == "power_plant" or mode == "substation" or mode == "comms_tower" or mode == "water_works" or mode == "pow_camp":
+	if mode == "depot" or mode == "bunker" or mode == "techlab" or mode == "aidpost" or mode == "training" or mode == "power_plant" or mode == "substation" or mode == "comms_tower" or mode == "water_works" or mode == "pow_camp" or mode == "airfield":
 		var bdef: Dictionary = Data.BUILDINGS[mode]
 		var w: int = int(bdef["w"])
 		var h: int = int(bdef["h"])

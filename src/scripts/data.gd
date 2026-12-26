@@ -62,6 +62,7 @@ const SOLDIER_WEAPONS := {
 	"at": {"name": "AT4", "range": 430.0, "dmg": 125.0, "ap": 85.0, "rof": 0.15, "kind": "atgm", "travel": 520.0, "blast": 40.0, "aim": 0.9},
 	"spotter": {"name": "Carbine", "range": 180.0, "dmg": 3.5, "ap": 1.0, "rof": 1.0, "kind": "bullet", "sound": "rifle", "aim": 0.45},
 	"medic": {"name": "SMG", "range": 170.0, "dmg": 4.4, "ap": 1.0, "rof": 4.5, "kind": "bullet", "sound": "mg", "aim": 0.3},
+	"manpads": {"name": "MANPADS", "range": 620.0, "dmg": 95.0, "ap": 40.0, "rof": 0.4, "kind": "bullet", "sound": "mg", "aim": 0.8, "aa_only": true},
 }
 # per squad kind: list of [weapon class, rounds carried, grenades]
 const INF_COMP := {
@@ -70,6 +71,7 @@ const INF_COMP := {
 	"sniper": [["sniper", 16, 0], ["spotter", 45, 1]],
 	"at": [["at", 4, 0], ["at", 4, 0], ["rifle", 70, 1], ["rifle", 70, 1]],
 	"medic": [["medic", 80, 2], ["medic", 80, 2], ["smg", 70, 1]],
+	"manpads": [["manpads", 6, 0], ["manpads", 6, 0], ["rifle", 45, 1]],
 }
 
 
@@ -285,6 +287,38 @@ const UNITS := {
 			{"name": "81mm", "range": 760.0, "min_range": 130.0, "dmg": 52.0, "ap": 14.0, "rof": 0.12, "cost": 3.0, "kind": "arty", "travel": 420.0, "blast": 46.0},
 		],
 	},
+	"manpads": {
+		"name": "MANPADS Team", "role": "inf", "hp": 70.0, "armor_f": 0.0, "armor_s": 0.0,
+		"speed": 50.0, "radius": 14.0, "vision": 400.0, "fuel": 0.0, "ammo": 12.0,
+		"cost": {"fuel": 35.0, "ammo": 60.0, "men": 45.0}, "time": 10.0,
+		"squadsize": 3, "build": true, "canbuild": true,
+		"desc": "Three-man air-defence team. MANPADS lock only onto aircraft; cannot engage ground targets.",
+		"weapons": [],
+	},
+	"heli_atk": {
+		"name": "Attack Helicopter", "role": "air", "hp": 240.0, "armor_f": 6.0, "armor_s": 4.0,
+		"speed": 250.0, "radius": 26.0, "vision": 520.0, "fuel": 100.0, "ammo": 24.0,
+		"cost": {"fuel": 70.0, "ammo": 80.0, "cash": 180.0}, "time": 18.0,
+		"squadsize": 0, "build": true, "canbuild": false, "airfield": true,
+		"desc": "Rocket/missile helicopter. Strikes ground targets with warning; parks at Airfield.",
+		"weapons": [],
+	},
+	"heli_transport": {
+		"name": "Transport Helicopter", "role": "air", "hp": 190.0, "armor_f": 4.0, "armor_s": 3.0,
+		"speed": 240.0, "radius": 26.0, "vision": 380.0, "fuel": 90.0, "ammo": 0.0,
+		"cost": {"fuel": 55.0, "ammo": 30.0, "cash": 140.0}, "time": 15.0,
+		"squadsize": 0, "build": true, "canbuild": false, "airfield": true,
+		"desc": "Lifts up to 8 infantry (airmobile drop) or evacs wounded squads from the field.",
+		"weapons": [],
+	},
+	"jet_strike": {
+		"name": "Strike Jet", "role": "air", "hp": 160.0, "armor_f": 5.0, "armor_s": 4.0,
+		"speed": 560.0, "radius": 30.0, "vision": 320.0, "fuel": 120.0, "ammo": 20.0,
+		"cost": {"fuel": 100.0, "ammo": 120.0, "cash": 240.0}, "time": 22.0,
+		"tech": "air_superiority", "squadsize": 0, "build": true, "canbuild": false, "airfield": true,
+		"desc": "One-pass strike fighter / CAP. Requires Air Superiority tech, Airfield and crew.",
+		"weapons": [],
+	},
 	"recon": {
 		"name": "Recon Drone", "role": "air", "hp": 25.0, "armor_f": 0.0, "armor_s": 0.0,
 		"speed": 150.0, "radius": 10.0, "vision": 560.0, "fuel": 0.0, "ammo": 0.0, "battery": 55.0,
@@ -316,10 +350,11 @@ const UNITS := {
 }
 
 const BUILD_TABS := [
-	["Infantry", ["rifle", "sniper", "engineer", "at", "medic"]],
+	["Infantry", ["rifle", "sniper", "engineer", "at", "medic", "manpads"]],
 	["Armor", ["tank", "ifv", "aa"]],
 	["Support", ["mortar", "howitzer", "mlrs", "recon", "fpv", "jammer"]],
 	["Logistics", ["truck"]],
+	["Air", ["heli_atk", "heli_transport", "jet_strike"]],
 ]
 
 const BUILDINGS := {
@@ -374,8 +409,8 @@ const BUILDINGS := {
 	"airfield": {
 		"name": "Airfield", "w": 4, "h": 3, "hp": 900.0, "vision": 300.0,
 		"fuel_cap": 0.0, "ammo_cap": 0.0, "source": false, "capture": 20.0,
-		"income": {}, "cost": {"fuel": 0.0, "ammo": 0.0, "men": 0.0},
-		"build_time": 0.0, "garrison": false,
+		"income": {}, "cost": {"fuel": 80.0, "ammo": 0.0, "men": 20.0, "cash": 220.0},
+		"build_time": 28.0, "garrison": false, "buildable": true, "parked": 0,
 	},
 	"power_plant": {
 		"name": "Power Plant", "w": 3, "h": 3, "hp": 720.0, "vision": 260.0,

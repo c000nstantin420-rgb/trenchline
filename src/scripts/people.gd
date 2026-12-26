@@ -159,6 +159,26 @@ func _roll_injury(s, pool: Array, applied: float) -> void:
 		add_injury(s, pick, clampf(0.6 + applied / 35.0, 0.6, 1.8))
 
 
+func stabilize_squad(sq) -> int:
+	if sq == null or not is_instance_valid(sq) or not sq.alive:
+		return 0
+	var n: int = 0
+	for s in sq.soldiers:
+		if not s.alive:
+			continue
+		if float(s.bleeding) <= 0.0 and s.injuries.is_empty():
+			continue
+		n += 1
+		s.bleeding = 0.0
+		for i in range(s.injuries.size() - 1, -1, -1):
+			if str(s.injuries[i]["type"]) == "bleed":
+				s.injuries.remove_at(i)
+		s.hp = minf(s.max_hp, float(s.hp) + 10.0)
+	if n > 0:
+		game.bus.emit("medevac_stabilized", {"team": int(sq.team), "count": n})
+	return n
+
+
 func add_injury(s, type: String, sev: float = 1.0) -> void:
 	if s == null or not s.alive or not Inj.INJURIES.has(type):
 		return

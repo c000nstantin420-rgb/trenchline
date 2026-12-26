@@ -644,7 +644,7 @@ func _buildMenu() -> void:
 	var sp := Control.new()
 	sp.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	head.add_child(sp)
-	var ver := _lbl("v0.9.3 · Godot 4.7 · Web · 3D", 12, Color(0.45, 0.52, 0.58))
+	var ver := _lbl("v0.9.4 · Godot 4.7 · Web · 3D", 12, Color(0.45, 0.52, 0.58))
 	ver.size_flags_vertical = Control.SIZE_SHRINK_END
 	head.add_child(ver)
 	var sub := _lbl("Modern Warfare RTS — Supply Lines · Trenches · Steel", 12, Color(0.78, 0.85, 0.9))
@@ -668,7 +668,7 @@ func _buildMenu() -> void:
 	right.add_theme_constant_override("separation", 4)
 	cols.add_child(right)
 	right.add_child(_lbl("CONTROLS", 14, Color(1.0, 0.82, 0.45)))
-	var rt := _lbl("DESKTOP\nWASD/edge pan · wheel zoom · left-drag select\nright-click = MOVE · A = attack / fire mode\nH hold · S stop · B build · Space pause\n1-9 recall · Z/C pitch · Q/E rotate\n\nTOUCH\ndrag select · tap unit · pinch zoom\ntwo-finger twist rotates camera\ntap minimap = jump · < > + - buttons\n\nTIPS\nTruck + own depot = supply route\nInfantry + house = garrison\nArtillery: Attack (A) + tap = fire mission", 10, Color(0.74, 0.81, 0.87))
+	var rt := _lbl("DESKTOP\nWASD/edge pan · wheel zoom · left-drag select\nright-click = MOVE · A = attack / fire mode\nH hold · S stop · B build · Space pause\n1-9 recall · Z/C pitch · Q/E rotate\n\nTOUCH\ndrag select · tap unit · pinch zoom\ntwo fingers pan + pinch (no rotate)\ntap minimap = jump · < > buttons rotate\n\nTIPS\nTruck + own depot = supply route\nInfantry + house = garrison\nArtillery: Attack (A) + tap = fire mission", 10, Color(0.74, 0.81, 0.87))
 	right.add_child(rt)
 	var gap := Control.new()
 	gap.custom_minimum_size = Vector2(0, 4)
@@ -1109,7 +1109,7 @@ func _process(delta: float) -> void:
 
 func _mode_text() -> String:
 	if game.mode == "":
-		return "Tap / right-click = MOVE  ·  A = ATTACK / FIRE  ·  Q/E rotate"
+		return "Tap / right-click = MOVE  ·  A = ATTACK / FIRE  ·  Q/E or < > rotate"
 	match game.mode:
 		"attack_move":
 			return "MODE: ATTACK / FIRE MISSION — tap the target area (right-click cancels)"
@@ -1235,9 +1235,9 @@ func _on_cam_btn(id: String) -> void:
 		return
 	match id:
 		"rot_l":
-			game.rotate_camera(45.0)
-		"rot_r":
 			game.rotate_camera(-45.0)
+		"rot_r":
+			game.rotate_camera(45.0)
 		"zin":
 			game.zoom_camera(1.18)
 		"zout":

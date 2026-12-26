@@ -418,6 +418,18 @@ func _spawn_vanguard(op_hq, nato_hq) -> void:
 		if tu != null:
 			tu.set_meta("vanguard", true)
 			tu.order_move(nato_hq.position, true)
+		# Hard: one extra squad peels off to seize the neutral key zone early
+		var kz: Dictionary = {}
+		for z in world.zones:
+			if bool(z["key"]) and Vector2(z["center"]).distance_to(op_hq.position) < 5200.0:
+				kz = z
+				break
+		if not kz.is_empty():
+			var kpos: Vector2 = world.nearest_free_point(Vector2(kz["center"]))
+			var kv = spawn_unit("rifle", Data.OPFOR, world.nearest_free_point(op_hq.position.lerp(kpos, 0.45)))
+			if kv != null:
+				kv.set_meta("vanguard", true)
+				kv.order_move(kpos + Vector2(_rng.randf_range(-40, 40), _rng.randf_range(-40, 40)), true)
 
 
 func spawn_unit(kind: String, team: int, pos: Vector2):
@@ -2199,9 +2211,7 @@ func _unhandled_input(event: InputEvent) -> void:
 				cam_target -= _pan_px(ctr - _touch_center) / cam_zoom
 				if _touch_dist > 1.0 and dst > 1.0:
 					cam_zoom = clampf(cam_zoom * (dst / _touch_dist), 0.45, 1.9)
-				var tang: float = (pb - pa).angle()
-				cam_yaw = wrapf(cam_yaw - wrapf(tang - _touch_angle, -PI, PI), -PI, PI)
-			_touch_angle = (pb - pa).angle()
+			# rotation is button/key only — two-finger gestures stay pure pan + pinch
 			_touch_center = ctr
 			_touch_dist = dst
 			_touch_valid = true

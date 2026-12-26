@@ -1266,7 +1266,7 @@ func _run() -> void:
 	p_d2.index = 1
 	p_d2.position = p_cc + Vector2(85, 85)
 	game._unhandled_input(p_d2)
-	ok(absf(game.cam_yaw) > 0.2, "two-finger twist rotates the camera yaw", "yaw=%.3f" % game.cam_yaw)
+	ok(is_equal_approx(game.cam_yaw, 0.0), "two-finger drag never rotates the camera (pan+pinch only)", "yaw=%.3f" % game.cam_yaw)
 	ok(game.cam_zoom > 1.05, "spreading two fingers zooms in", "zoom=%.2f" % game.cam_zoom)
 	var p_d3 := InputEventScreenDrag.new()
 	p_d3.index = 1
@@ -1275,6 +1275,12 @@ func _run() -> void:
 	ok(game.cam_zoom < 1.05, "pinching two fingers zooms out", "zoom=%.2f" % game.cam_zoom)
 	game._touches.clear()
 	game._touch_valid = false
+	# explicit rotation direction: '<' button (rotate_camera(-45)) turns the view left, '>' right
+	game.cam_yaw = 0.0
+	game.rotate_camera(-45.0)
+	ok(game.cam_yaw < -0.5, "rotate -45deg turns the view counter-clockwise (< button)", "yaw=%.2f" % game.cam_yaw)
+	game.rotate_camera(45.0)
+	ok(absf(game.cam_yaw) < 0.05, "rotate +45deg brings it back (> button)", "yaw=%.2f" % game.cam_yaw)
 	game.cam_yaw = p_old_yaw
 	game.cam_zoom = p_old_zoom
 	game.cam_target = p_old_tgt

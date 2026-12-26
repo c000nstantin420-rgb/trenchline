@@ -681,6 +681,8 @@ func _mm_static(cells: Array, mesh: ArrayMesh, hash_a: int, hash_b: int, scale_b
 
 func _build_trees() -> void:
 	var w = game.world
+	# keep vegetation density per area constant on larger maps (fewer instances per forest tile)
+	var vf: float = clampf(65536.0 / float(Data.MAPW * Data.MAPH), 26.0 / 100.0, 1.0)
 	var keep_a: Array = []
 	var keep_b: Array = []
 	var bushes: Array = []
@@ -689,15 +691,15 @@ func _build_trees() -> void:
 		for x in range(1, Data.MAPW - 1):
 			var i: int = y * Data.MAPW + x
 			if w.ground[i] == Data.G_FOREST and w.strct[i] == 0 and w.bi[i] == 0:
-				if ((x * 73856093) ^ (y * 19349663)) % 100 < 55:
+				if float(((x * 73856093) ^ (y * 19349663)) % 100) < 55.0 * vf:
 					if (x * 13 + y * 29) % 2 == 0:
 						keep_a.append(Vector2i(x, y))
 					else:
 						keep_b.append(Vector2i(x, y))
-				if ((x * 911 + y * 337) % 100) < 42:
+				if float((x * 911 + y * 337) % 100) < 42.0 * vf:
 					bushes.append(Vector2i(x, y))
 			elif w.ground[i] != Data.G_WATER and w.strct[i] == 0 and w.bi[i] == 0:
-				if ((x * 577 + y * 811) % 997) < 60:
+				if float((x * 577 + y * 811) % 997) < 60.0 * vf:
 					var h00: float = corner_h(x, y)
 					var h10: float = corner_h(x + 1, y)
 					var h01: float = corner_h(x, y + 1)

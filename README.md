@@ -388,6 +388,48 @@ valley/river/city remain selectable in the menu (cycle MAP); missions keep their
   Still open: Wave 1 automation policy engine (auto/ask/off), food consumption; P0.3 perf leftovers
   (building batching, shadows/auto-gfx, chunk hitch smoothing, sim LOD). Next: Wave 2 destruction/terrain.
 
+## v2.0.0-alpha8 — Wave 2: destruction, terrain, fire, climate, dense forest
+
+- **Dense forest** (`Data.G_FOREST_DENSE = 7`, 18 patches on Giant): impassable for vehicles
+  (`cell_blocks`, `astar_veh`), walkable for infantry (speed ×0.38, cover 0.58), blocks LOS like
+  forest. `G_TILE`/bake/minimap palettes extended for id 7; trees/bushes denser.
+- **Fire** (`scripts/terrain.gd`, module `terrain`, registered after `tech`): `ignite(pos, radius)`
+  lights dense/forest/field/grass; burns 42/30/16/14 s per cell; spread every 2.5 s with wind +x
+  (0.34/0.12 on x, 0.16/0.20 on y, ×1.3 hot / ×0.75 cold, max 1200 burning cells); burned dense/forest
+  becomes **mud → passable**, cell queued for tree clearing, `_sync_cell` clears astar_veh; burning
+  cells damage vehicles (armour floor 0.25×) and soldiers; `explode()` radius ≥34 ignites forest ring,
+  radius ≥50 makes a crater (tested 49 asserts).
+- **Craters** (`apply_crater(pos, r)`, r clamped 16–44 px): ground→mud, destroys trenches, elev −1,
+  crater layer + `crater_marks`, clears forest, extinguishes fire there.
+- **Climate** bands on maps ≥300 tall: north <30 % cold (fuel ×1.2 measured on truck), south >72 %
+  hot (fire spread ×1.3), middle temperate; classic 256 maps stay temperate.
+- **Building states** (`building.gd`): `state` intact/damaged(<60 % hp)/ruined; damaged income ×0.6 in
+  `_supply_tick`, ruined = 0 and removed (measured refinery intact → damaged → destroyed cash gains).
+- **Light forest concealment**: vehicles in light forest seen only within `max(130, observer.vision × 0.5)`
+  (`game.forest_see_radius`) — visibility distance halved vs open ground (tested 0.7× vision hidden,
+  0.35× seen, open control seen). Dense forest conceals infantry with the old 130 px rule.
+- **Gas plumbing**: `scripts/content/gas.gd` (chlorine/nerve, banned, crime weights) +
+  `terrain.deploy_gas(pos, kind, team)`, cloud damage to infantry, `gas_used` recorded for P18 ROE.
+- **Visuals** (`view3d.gd`): burn/crater scars as dark flat decals (1.06 overlap, random rotation),
+  burning cells as additive crossed billboard flame clusters (hash variant/height), burning cells
+  emit orange + dark smoke puffs; trees hidden when burned/cratered (`_vege_lookup` packed ids);
+  QA hook (`?qa=1` + `window.__tl_cmd='fx'`) drops fire+crater at a central dense patch, auto-closes
+  tech panel, moves camera — used by `TL_FX=1 tools/webtest.py` (`05_fire.png`, `06_fire_later.png`).
+- **Bug fixed during deploy**: first alpha8 export had a parse error in `view3d.gd` (bad closing
+  parens in scar transform) — caught immediately, fixed, re-exported (`c5af828e…`). Always gate
+  deploy on `--check-only` / `RESULT` grep, not on exit code (Godot exits 0 on script errors).
+- **Tests (`tests/run_all.sh`, 8 suites):** selftest 226, mapdefs 15, bus 7, tech 42, **terrain 49**,
+  mapcheck 150, mapcheck_giant 120, duel 5/5 — all green. `selftest.clear_units()` clears transient
+  fire/gas so earlier test blasts don't burn later repair tests.
+- **Live (alpha8, pck `c5af828e…`):** BOOT 17.7 s, steady 11 fps, draws 269, prims 279k, JS_ERRORS [];
+  FX run: fires 51 → 60 after 5 s (spread), scars 3, fps 8 with active blaze (first sample dipped to 2
+  during camera jump/lazy chunks), JS []. Vision: flames read as glowing vertical fire around trees,
+  3 dark scorch decals visible south-east; minor polish notes: flame quad edges blocky, crater decals
+  are unmasked squares (FX polish in Wave 9/P25).
+- **Still open:** Wave 1 automation policy engine (auto/ask/off), food consumption; P0.3 perf leftovers
+  (building batching, shadows default, chunk hitch smoothing, sim LOD); active-fire fps dip when
+  camera jumps (chunk streaming). Next: **Wave 3** comms/EW, Intel store, links/automation, tactic manager.
+
 ## Controls & HUD (touch-first iPad)
 - **Camera rotation**: Q/E keys, HUD `⟲ ⟳` buttons (touch), and **two-finger twist** on touch
   screens; `+ −` zoom buttons and pinch zoom; 2-finger pan unchanged. New `zoom`/`yaw` state in `__tl`.

@@ -264,6 +264,8 @@ func vision_px() -> float:
 	var e: int = game.world.elev_at(position.x / 32, position.y / 32)
 	if e > 0:
 		v *= 1.0 + (Data.HILL_VISION_BASE - 1.0) + Data.HILL_VISION_STEP * float(e - 1)
+	if role == "air" and game != null and game.tech != null:
+		v *= 1.0 + game.tech.mod(team, "drone_vision")
 	return v
 
 
@@ -1390,6 +1392,8 @@ func take_damage(dmg: float, ap: float, from_pos: Vector2, dtype: String, g) -> 
 	if garrison != null and dtype != "inside":
 		garrison.take_damage(dmg, g)
 		return 0.0
+	if role == "veh" and game != null and game.tech != null:
+		dmg *= maxf(0.25, 1.0 - game.tech.mod(team, "veh_armor"))
 	if role == "inf":
 		return _damage_soldiers(dmg, ap, from_pos, dtype, g)
 	var applied: float = dmg

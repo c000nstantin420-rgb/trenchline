@@ -13,6 +13,7 @@ var _wave_init: bool = false
 var _wave_size: int = 4
 var _drone_t: float = 12.0
 var _depot_cell: Vector2i = Vector2i(-1, -1)
+var _techlab_cell: Vector2i = Vector2i(-1, -1)
 var _engineer_task: int = 0
 var _rng := RandomNumberGenerator.new()
 var _fpv_t: float = 20.0
@@ -78,6 +79,7 @@ func _think() -> void:
 	var own: Array = _own()
 	if own.size() < Data.unit_cap():
 		_do_production(own, hq)
+	_do_research(own, hq)
 	_do_mines(own, hq)
 	_do_engineers(own, hq)
 	_do_logistics(own)
@@ -108,6 +110,29 @@ func _do_production(own: Array, hq) -> void:
 	if not Data.pool_ok(pool, Data.UNITS[want]["cost"]):
 		return
 	game.queue_build(team, want, true)
+
+
+func _has_building(kind: String) -> bool:
+	for b in game.world.buildings:
+		if b.alive and b.team == team and b.kind == kind:
+			return true
+	return false
+
+
+func _do_research(_own: Array, _hq) -> void:
+	if game.tech == null:
+		return
+	var t: int = team
+	if str(game.tech.cur[t]) == "":
+		var order: Array = ["logistics", "drone_range", "armor_plates", "apfsds", "agents", "sabotage", "counter_intel", "signal_jam", "fiber_drone", "fiber_jam"]
+		for id in order:
+			if game.tech.can_start(t, str(id)):
+				game.tech.start_research(t, str(id))
+				break
+	for id in ["ammo_industry", "armor_kit", "drone_battery"]:
+		if float(game.pools[t].get("cash", 0.0)) > 260.0 and game.tech.can_buy_upgrade(t, str(id)):
+			game.tech.buy_upgrade(t, str(id))
+			break
 
 
 func _pick_build(own: Array) -> String:
@@ -175,6 +200,12 @@ func _do_engineers(own: Array, hq) -> void:
 				return
 			else:
 				_depot_cell = Vector2i(-1, -1)
+		elif depot != null and not _has_building("techlab") and game.time_s > 22.0 and Data.pool_ok(game.pools[team], Data.BUILDINGS["techlab"]["cost"]):
+			if _techlab_cell.x < 0 or game.world.building_at(_techlab_cell) != null:
+				_techlab_cell = _find_spot("techlab", hq.position.lerp(game.front_point(team), 0.22))
+			if _techlab_cell.x >= 0 and game.world.building_at(_techlab_cell) == null:
+				u.order_build("techlab", _techlab_cell)
+				return
 		elif depot != null and _engineer_task < 3:
 			_engineer_task += 1
 			var line: Array = _front_trench_line(depot, hq)

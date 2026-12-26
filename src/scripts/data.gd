@@ -80,9 +80,10 @@ const TEAM_COLORS := [Color(0.36, 0.82, 1.0), Color(1.0, 0.42, 0.32)]
 const CAPTURE_RADIUS := 96.0
 const SUPPLY_RADIUS := 300.0
 const TRUCK_AURA := 260.0
+const POOL_KEYS := ["fuel", "ammo", "men", "cash", "research", "food"]
 const POOL_START := [
-	{"fuel": 1400.0, "ammo": 1800.0, "men": 500.0},
-	{"fuel": 1400.0, "ammo": 1800.0, "men": 500.0},
+	{"fuel": 1400.0, "ammo": 1800.0, "men": 500.0, "cash": 550.0, "research": 0.0, "food": 450.0},
+	{"fuel": 1400.0, "ammo": 1800.0, "men": 500.0, "cash": 550.0, "research": 0.0, "food": 450.0},
 ]
 const TRUCK_CARGO := 300.0
 const TRUCK_LOAD_RATE := 80.0
@@ -296,7 +297,7 @@ const BUILDINGS := {
 	"hq": {
 		"name": "HQ", "w": 4, "h": 4, "hp": 2600.0, "vision": 440.0,
 		"fuel_cap": 2000.0, "ammo_cap": 2000.0, "source": true, "capture": 24.0,
-		"income": {"fuel": 1.4, "ammo": 2.2, "men": 1.5},
+		"income": {"fuel": 1.4, "ammo": 2.2, "men": 1.5, "cash": 0.8},
 		"cost": {"fuel": 0.0, "ammo": 0.0, "men": 0.0}, "build_time": 0.0, "garrison": false,
 	},
 	"depot": {
@@ -308,25 +309,25 @@ const BUILDINGS := {
 	"oil": {
 		"name": "Oil Derrick", "w": 2, "h": 2, "hp": 500.0, "vision": 240.0,
 		"fuel_cap": 0.0, "ammo_cap": 0.0, "source": false, "capture": 6.0,
-		"income": {"fuel": 2.8}, "cost": {"fuel": 0.0, "ammo": 0.0, "men": 0.0},
+		"income": {"fuel": 2.8, "cash": 0.35}, "cost": {"fuel": 0.0, "ammo": 0.0, "men": 0.0},
 		"build_time": 0.0, "garrison": false,
 	},
 	"factory": {
 		"name": "Ammo Plant", "w": 3, "h": 3, "hp": 700.0, "vision": 260.0,
 		"fuel_cap": 0.0, "ammo_cap": 0.0, "source": false, "capture": 8.0,
-		"income": {"ammo": 2.6}, "cost": {"fuel": 0.0, "ammo": 0.0, "men": 0.0},
+		"income": {"ammo": 2.6, "cash": 0.25}, "cost": {"fuel": 0.0, "ammo": 0.0, "men": 0.0},
 		"build_time": 0.0, "garrison": false,
 	},
 	"house": {
 		"name": "Town Building", "w": 2, "h": 2, "hp": 350.0, "vision": 200.0,
 		"fuel_cap": 0.0, "ammo_cap": 0.0, "source": false, "capture": 5.0,
-		"income": {"men": 0.5}, "cost": {"fuel": 0.0, "ammo": 0.0, "men": 0.0},
+		"income": {"men": 0.5, "cash": 0.22}, "cost": {"fuel": 0.0, "ammo": 0.0, "men": 0.0},
 		"build_time": 0.0, "garrison": true,
 	},
 	"station": {
 		"name": "Rail Station", "w": 3, "h": 3, "hp": 800.0, "vision": 300.0,
 		"fuel_cap": 1200.0, "ammo_cap": 1200.0, "source": true, "capture": 10.0,
-		"income": {"fuel": 0.6, "ammo": 0.6, "men": 0.3},
+		"income": {"fuel": 0.6, "ammo": 0.6, "men": 0.3, "cash": 0.3},
 		"cost": {"fuel": 0.0, "ammo": 0.0, "men": 0.0}, "build_time": 0.0, "garrison": false,
 	},
 	"bunker": {
@@ -338,7 +339,7 @@ const BUILDINGS := {
 	"refinery": {
 		"name": "Refinery", "w": 3, "h": 3, "hp": 650.0, "vision": 260.0,
 		"fuel_cap": 0.0, "ammo_cap": 0.0, "source": false, "capture": 12.0,
-		"income": {"fuel": 5.0}, "cost": {"fuel": 0.0, "ammo": 0.0, "men": 0.0},
+		"income": {"fuel": 5.0, "cash": 0.4}, "cost": {"fuel": 0.0, "ammo": 0.0, "men": 0.0},
 		"build_time": 0.0, "garrison": false,
 	},
 	"airfield": {
@@ -346,6 +347,12 @@ const BUILDINGS := {
 		"fuel_cap": 0.0, "ammo_cap": 0.0, "source": false, "capture": 20.0,
 		"income": {}, "cost": {"fuel": 0.0, "ammo": 0.0, "men": 0.0},
 		"build_time": 0.0, "garrison": false,
+	},
+	"techlab": {
+		"name": "Tech Lab", "w": 3, "h": 3, "hp": 600.0, "vision": 280.0,
+		"fuel_cap": 0.0, "ammo_cap": 0.0, "source": false, "capture": 10.0,
+		"income": {"research": 1.6}, "cost": {"fuel": 80.0, "ammo": 0.0, "men": 40.0, "cash": 220.0},
+		"build_time": 22.0, "garrison": false, "buildable": true,
 	},
 }
 
@@ -374,35 +381,40 @@ const ENG_JOBS := {
 const ORDER_KEYS := ["rifle", "sniper", "engineer", "at", "tank", "ifv", "aa", "howitzer", "mlrs", "recon", "fpv", "truck"]
 
 
+const POOL_TAGS := {"fuel": "F", "ammo": "A", "men": "M", "cash": "C", "research": "R", "food": "Food"}
+
+
 static func cost_text(id: String) -> String:
 	if id == "":
 		return ""
 	var parts: Array = []
+	var c: Dictionary = {}
 	if UNITS.has(id):
-		var c: Dictionary = UNITS[id]["cost"]
-		parts.append("%d F" % int(c["fuel"]))
-		parts.append("%d A" % int(c["ammo"]))
-		if float(c["men"]) > 0.0:
-			parts.append("%d M" % int(c["men"]))
-	else:
-		var c2: Dictionary = BUILDINGS[id]["cost"]
-		if float(c2["fuel"]) > 0.0:
-			parts.append("%d F" % int(c2["fuel"]))
-		if float(c2["ammo"]) > 0.0:
-			parts.append("%d A" % int(c2["ammo"]))
+		c = UNITS[id]["cost"]
+	elif BUILDINGS.has(id):
+		c = BUILDINGS[id]["cost"]
+	for k in POOL_KEYS:
+		var v: float = float(c.get(k, 0.0))
+		if v <= 0.0:
+			continue
+		if UNITS.has(id) and k in ["men"] and v <= 0.0:
+			continue
+		parts.append("%d %s" % [int(round(v)), str(POOL_TAGS.get(k, k))])
 	return "  ".join(parts)
 
 
 static func pool_ok(pool: Dictionary, cost: Dictionary) -> bool:
-	return float(pool["fuel"]) >= float(cost.get("fuel", 0.0)) \
-		and float(pool["ammo"]) >= float(cost.get("ammo", 0.0)) \
-		and float(pool["men"]) >= float(cost.get("men", 0.0))
+	for k in cost.keys():
+		if float(pool.get(k, 0.0)) < float(cost.get(k, 0.0)):
+			return false
+	return true
 
 
 static func pool_pay(pool: Dictionary, cost: Dictionary) -> void:
-	pool["fuel"] = float(pool["fuel"]) - float(cost.get("fuel", 0.0))
-	pool["ammo"] = float(pool["ammo"]) - float(cost.get("ammo", 0.0))
-	pool["men"] = float(pool["men"]) - float(cost.get("men", 0.0))
+	for k in cost.keys():
+		var v: float = float(cost.get(k, 0.0))
+		if v != 0.0:
+			pool[k] = float(pool.get(k, 0.0)) - v
 
 
 static func wpn(id: String, i: int) -> Dictionary:

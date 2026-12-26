@@ -27,6 +27,11 @@ var lbl_end_reason: Label = null
 var cam_btns: Dictionary = {}
 var btn_pause: Button = null
 var btn_gfx: Button = null
+var btn_tech: Button = null
+var lbl_cash: Label = null
+var lbl_res: Label = null
+var tech_panel = null
+var tech_open: bool = false
 var btn_snd: Button = null
 var btn_deploy: Button = null
 var btn_ai_opt: Button = null
@@ -66,13 +71,124 @@ const ORDER_TIPS := {
 	"demolish": "Blow a bridge span (X).",
 	"depot": "Build a forward supply depot - needs an engineer (D).",
 	"bunker": "Build a hardened bunker for infantry (K).",
+	"techlab": "Build a Tech Lab - generates research points (L). Tech panel: Y.",
 }
 
 const ORDER_DEFS := [
 	["move", "Move"], ["attack_move", "Attack"], ["stop", "Stop"], ["hold", "Hold"],
 	["trench", "Trench"], ["rail", "Rail"], ["bridge", "Bridge"], ["pontoon", "Ponton"], ["demolish", "Blow"],
-	["depot", "Depot"], ["bunker", "Bunker"],
+	["depot", "Depot"], ["bunker", "Bunker"], ["techlab", "Lab"],
 ]
+
+
+class TechPanel extends Control:
+	var hud = null
+	var _rows: Array = []
+
+	func _draw() -> void:
+		var g = hud.game
+		if g == null or g.tech == null:
+			return
+		var f: Font = ThemeDB.fallback_font
+		var vs: Vector2 = size
+		draw_rect(Rect2(0, 0, vs.x, vs.y), Color(0.01, 0.02, 0.03, 0.62))
+		var pw: float = 760.0
+		var ph: float = minf(580.0, vs.y - 24.0)
+		var px: float = (vs.x - pw) * 0.5
+		var py: float = (vs.y - ph) * 0.5
+		draw_rect(Rect2(px, py, pw, ph), Color(0.05, 0.07, 0.095, 0.98))
+		draw_rect(Rect2(px, py, pw, ph), Color(0.38, 0.68, 0.9, 0.9), false, 1.5)
+		_hud_text(f, Vector2(px + 20, py + 30), "RESEARCH & UPGRADES", 18, Color(0.55, 0.9, 1.0))
+		_hud_text(f, Vector2(px + pw - 150, py + 30), "Y / ESC close", 11, Color(0.6, 0.68, 0.75))
+		var t = g.tech
+		var pool: Dictionary = g.pools[0]
+		_hud_text(f, Vector2(px + 20, py + 52), "Research %d   Cash %d" % [int(pool.get("research", 0.0)), int(pool.get("cash", 0.0))], 12, Color(0.85, 0.9, 0.95))
+		_rows.clear()
+		var y: float = py + 66.0
+		var cur_id: String = str(t.cur[0])
+		if cur_id != "":
+			var cd: Dictionary = t.techs().get(cur_id, {})
+			_hud_text(f, Vector2(px + 20, y + 12), "In progress: %s  %d%%" % [str(cd.get("name", cur_id)), int(t.cur_pct(0) * 100.0)], 12, Color(1.0, 0.88, 0.5))
+		else:
+			_hud_text(f, Vector2(px + 20, y + 12), "No active research — click a row below", 12, Color(0.62, 0.7, 0.78))
+		y += 24.0
+		for id in t.techs().keys():
+			var d: Dictionary = t.techs()[id]
+			var r := Rect2(px + 14, y, pw - 28, 22)
+			_rows.append({"r": r, "kind": "tech", "id": str(id)})
+			var own: bool = t.has(0, str(id))
+			var is_cur: bool = str(id) == cur_id
+			var prereq: bool = t.prereq_ok(0, str(id))
+			var cost: Dictionary = d.get("cost", {})
+			var cost_s: String = Data.cost_text("") if cost.is_empty() else ""
+			var cparts: Array = []
+			for k in cost.keys():
+				cparts.append("%s%d" % ["R" if str(k) == "research" else ("$" if str(k) == "cash" else str(k)), int(cost[k])])
+			cost_s = " ".join(cparts)
+			var stat: String = ""
+			var scol := Color(0.78, 0.84, 0.9)
+			if own:
+				stat = "DONE"
+				scol = Color(0.5, 0.95, 0.65)
+			elif is_cur:
+				stat = "%d%%" % int(t.cur_pct(0) * 100.0)
+				scol = Color(1.0, 0.88, 0.5)
+			elif not prereq:
+				var need: Array = []
+				for p in d.get("prereq", []):
+					if not t.has(0, str(p)):
+						need.append(str(p))
+				stat = "locked (needs %s)" % ", ".join(need)
+				scol = Color(0.6, 0.62, 0.66)
+			elif cur_id != "":
+				stat = "queue busy"
+				scol = Color(0.62, 0.66, 0.72)
+			else:
+				stat = "click: " + cost_s
+				scol = Color(0.6, 0.86, 1.0) if Data.pool_ok(pool, cost) else Color(1.0, 0.6, 0.42)
+			draw_rect(r, Color(0.09, 0.12, 0.16, 0.9))
+			_hud_text(f, Vector2(r.position.x + 8, r.position.y + 15), str(d.get("name", id)), 12, Color(0.92, 0.95, 1.0))
+			_hud_text(f, Vector2(r.position.x + 240, r.position.y + 15), str(d.get("desc", "")).substr(0, 46), 10, Color(0.62, 0.7, 0.78))
+			_hud_text(f, Vector2(r.end.x - 150, r.position.y + 15), stat, 11, scol)
+			y += 24.0
+		y += 12.0
+		_hud_text(f, Vector2(px + 20, y + 12), "UPGRADES (instant, one-time)", 13, Color(0.95, 0.82, 0.45))
+		y += 22.0
+		for id in t.upgrade_defs().keys():
+			var d2: Dictionary = t.upgrade_defs()[id]
+			var r2 := Rect2(px + 14, y, pw - 28, 22)
+			_rows.append({"r": r2, "kind": "upg", "id": str(id)})
+			var owned: bool = t.has_upgrade(0, str(id))
+			var cost2: Dictionary = d2.get("cost", {})
+			var cps: Array = []
+			for k in cost2.keys():
+				cps.append("%s%d" % ["R" if str(k) == "research" else ("$" if str(k) == "cash" else str(k)), int(cost2[k])])
+			var stat2: String = "OWNED" if owned else ("locked (needs tech)" if (d2.has("tech") and not t.has(0, str(d2["tech"]))) else ("click: " + " ".join(cps) if t.can_buy_upgrade(0, str(id)) else "cost: " + " ".join(cps)))
+			var col2: Color = Color(0.5, 0.95, 0.65) if owned else (Color(0.6, 0.86, 1.0) if t.can_buy_upgrade(0, str(id)) else Color(1.0, 0.62, 0.45))
+			draw_rect(r2, Color(0.09, 0.12, 0.16, 0.9))
+			_hud_text(f, Vector2(r2.position.x + 8, r2.position.y + 15), str(d2.get("name", id)), 12, Color(0.92, 0.95, 1.0))
+			_hud_text(f, Vector2(r2.position.x + 240, r2.position.y + 15), str(d2.get("desc", "")).substr(0, 46), 10, Color(0.62, 0.7, 0.78))
+			_hud_text(f, Vector2(r2.end.x - 150, r2.position.y + 15), stat2, 11, col2)
+			y += 24.0
+
+	func _hud_text(f: Font, pos: Vector2, text: String, sz: int, col: Color) -> void:
+		draw_string(f, pos, text, HORIZONTAL_ALIGNMENT_LEFT, -1, sz, col)
+
+	func _gui_input(event: InputEvent) -> void:
+		if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and event.pressed:
+			var g = hud.game
+			if g == null or g.tech == null:
+				return
+			for row in _rows:
+				if (row["r"] as Rect2).has_point(event.position):
+					if str(row["kind"]) == "tech":
+						if not g.tech.start_research(0, str(row["id"])):
+							pass
+					else:
+						g.tech.buy_upgrade(0, str(row["id"]))
+					queue_redraw()
+					accept_event()
+					return
 
 
 class Minimap extends Control:
@@ -323,6 +439,12 @@ func setup(g) -> void:
 	terrain_tex = Art.minimap_tex(game.world)
 	_buildRoot()
 	_buildTopBar()
+	tech_panel = TechPanel.new()
+	tech_panel.hud = self
+	tech_panel.set_anchors_preset(Control.PRESET_FULL_RECT)
+	tech_panel.mouse_filter = Control.MOUSE_FILTER_STOP
+	tech_panel.visible = false
+	_root.add_child(tech_panel)
 	goals_panel = GoalsPanel.new()
 	goals_panel.hud = self
 	goals_panel.position = Vector2(10, 60)
@@ -433,10 +555,12 @@ func _buildTopBar() -> void:
 	lbl_fuel = _lbl("FUEL 0", 14, Color(1.0, 0.8, 0.4))
 	lbl_ammo = _lbl("AMMO 0", 14, Color(0.6, 0.85, 1.0))
 	lbl_men = _lbl("MEN 0", 14, Color(0.65, 0.95, 0.7))
+	lbl_cash = _lbl("$ 0", 14, Color(0.98, 0.85, 0.45))
+	lbl_res = _lbl("RES 0", 14, Color(0.62, 0.86, 1.0))
 	lbl_vp = _lbl("VP 0:0", 14, Color(0.95, 0.78, 1.0))
 	lbl_cap = _lbl("0/60", 13, Color(0.75, 0.8, 0.85))
 	lbl_time = _lbl("00:00", 14, Color(0.85, 0.9, 0.95))
-	for pair in [[lbl_fuel, "fuel"], [lbl_ammo, "ammo"], [lbl_men, "men"], [lbl_vp, "vp"]]:
+	for pair in [[lbl_fuel, "fuel"], [lbl_ammo, "ammo"], [lbl_men, "men"], [lbl_cash, "cash"], [lbl_res, "research"], [lbl_vp, "vp"]]:
 		var ic := TextureRect.new()
 		ic.texture = Art.icon_tex(str(pair[1]))
 		ic.custom_minimum_size = Vector2(15, 15)
@@ -468,6 +592,14 @@ func _buildTopBar() -> void:
 	btn_pause.focus_mode = Control.FOCUS_NONE
 	btn_pause.pressed.connect(_on_pause)
 	box.add_child(btn_pause)
+	btn_tech = Button.new()
+	btn_tech.text = "TECH"
+	_style_btn(btn_tech)
+	btn_tech.custom_minimum_size = Vector2(56, 30)
+	btn_tech.focus_mode = Control.FOCUS_NONE
+	btn_tech.tooltip_text = "Research & upgrades (Y)"
+	btn_tech.pressed.connect(_on_tech_btn)
+	box.add_child(btn_tech)
 
 
 func _buildBottomBar() -> void:
@@ -650,7 +782,7 @@ func _buildMenu() -> void:
 	var sp := Control.new()
 	sp.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	head.add_child(sp)
-	var ver := _lbl("v2.0.0-alpha1 · Giant Front", 12, Color(0.45, 0.52, 0.58))
+	var ver := _lbl("v2.0.0-alpha3 · Giant Front", 12, Color(0.45, 0.52, 0.58))
 	ver.size_flags_vertical = Control.SIZE_SHRINK_END
 	head.add_child(ver)
 	var sub := _lbl("Modern Warfare RTS — Supply Lines · Trenches · Steel", 12, Color(0.78, 0.85, 0.9))
@@ -781,6 +913,19 @@ func _buildPause() -> void:
 
 
 # ============================================================ callbacks
+
+func _on_tech_btn() -> void:
+	toggle_tech()
+
+
+func toggle_tech() -> void:
+	tech_open = not tech_open
+	if tech_panel != null:
+		tech_panel.visible = tech_open
+		tech_panel.queue_redraw()
+	if game != null and game.audio != null:
+		game.audio.play("click", Vector2.ZERO, -8.0)
+
 
 func _on_gfx() -> void:
 	if game != null:
@@ -1046,16 +1191,16 @@ func _refresh_order_buttons() -> void:
 		match id:
 			"trench":
 				en = has_inf
-			"rail", "bridge", "pontoon", "depot", "bunker", "demolish":
+			"rail", "bridge", "pontoon", "depot", "bunker", "techlab", "demolish":
 				en = has_eng
 			_:
 				pass
-		var is_job: bool = id in ["trench", "rail", "bridge", "pontoon", "depot", "bunker", "demolish"]
+		var is_job: bool = id in ["trench", "rail", "bridge", "pontoon", "depot", "bunker", "techlab", "demolish"]
 		b.visible = (not is_job) or en
 		b.disabled = not en
 		var active: bool = game.mode == id
 		var base_col: Color = Color(0.88, 0.92, 0.95)
-		if id in ["trench", "rail", "bridge", "depot", "bunker", "demolish"]:
+		if id in ["trench", "rail", "bridge", "depot", "bunker", "techlab", "demolish"]:
 			base_col = Color(0.96, 0.86, 0.6)
 		b.add_theme_color_override("font_color", Color(1.0, 0.92, 0.55) if active else base_col)
 		b.add_theme_stylebox_override("normal", _flat(Color(0.16, 0.30, 0.40, 1.0) if active else Color(0.07, 0.10, 0.13, 0.96), Color(0.45, 0.88, 1.0, 0.95) if active else Color(0.55, 0.65, 0.75, 0.16), 8, 1.0))
@@ -1071,6 +1216,11 @@ func _process(delta: float) -> void:
 	if _aux_t >= 0.25:
 		_aux_t = 0.0
 		var playing: bool = game.state == "play"
+		if tech_panel != null:
+			if tech_open and not playing:
+				toggle_tech()
+			if tech_open:
+				tech_panel.queue_redraw()
 		if goals_panel != null:
 			goals_panel.visible = playing
 			goals_panel.queue_redraw()
@@ -1152,14 +1302,14 @@ func _mode_text() -> String:
 			return "MODE: BRIDGE — drag across water"
 		"demolish":
 			return "MODE: DEMOLISH — drag across a bridge"
-		"depot", "bunker":
+		"depot", "bunker", "techlab":
 			return "MODE: " + str(Data.BUILDINGS[game.mode]["name"]).to_upper() + " — tap a free spot"
 	return ""
 
 
 func _refresh_top() -> void:
 	var pool: Dictionary = game.pools[0]
-	var rates: Dictionary = {"fuel": 0.0, "ammo": 0.0, "men": 0.0}
+	var rates: Dictionary = {"fuel": 0.0, "ammo": 0.0, "men": 0.0, "cash": 0.0, "research": 0.0}
 	for b in game.world.buildings:
 		if b.alive and b.team == 0:
 			var inc: Dictionary = b.def.get("income", {})
@@ -1168,6 +1318,8 @@ func _refresh_top() -> void:
 	lbl_fuel.text = "FUEL %d  +%.1f/s" % [int(pool["fuel"]), float(rates["fuel"])]
 	lbl_ammo.text = "AMMO %d  +%.1f/s" % [int(pool["ammo"]), float(rates["ammo"])]
 	lbl_men.text = "MEN %d  +%.1f/s" % [int(pool["men"]), float(rates["men"])]
+	lbl_cash.text = "$ %d +%.1f/s" % [int(pool.get("cash", 0.0)), float(rates.get("cash", 0.0))]
+	lbl_res.text = "RES %d +%.1f/s" % [int(pool.get("research", 0.0)), float(rates.get("research", 0.0))]
 	var count: int = 0
 	for u in game.units:
 		if u.alive and u.team == 0:

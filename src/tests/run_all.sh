@@ -10,13 +10,14 @@ run_suite() {
 	out=$(timeout 600 "$GODOT" --headless --path . --script "tests/$script" 2>&1)
 	echo "--- $script"
 	echo "$out" | grep -E "RESULT|FAIL|SCRIPT ERROR" | tail -30
-	if echo "$out" | grep -qE "SCRIPT ERROR|FAIL |[1-9][0-9]* failed"; then
+	if echo "$out" | grep -qE "SCRIPT ERROR|FAIL |[1-9][0-9]* failed|[1-9][0-9]* unresolved"; then
 		FAIL=1
 	fi
 }
 run_suite selftest.gd
 run_suite test_mapdefs.gd
 run_suite test_bus.gd
+run_suite test_tech.gd
 run_suite mapcheck.gd
 run_suite mapcheck_giant.gd
 run_suite duel_matrix.gd

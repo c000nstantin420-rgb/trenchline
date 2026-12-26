@@ -1,5 +1,6 @@
 extends Node2D
 const EventBusScript = preload("res://scripts/event_bus.gd")
+const TechScript = preload("res://scripts/tech.gd")
 ## Game.gd — root controller: simulation, combat, logistics, camera, input.
 
 const Data = preload("res://scripts/data.gd")
@@ -109,6 +110,7 @@ var _menu_help: bool = false
 var _web_t: float = 0.0
 var view3d = null
 var bus = null
+var tech = null
 var mods: Dictionary = {}
 var mod_order: Array = []
 var drag_now_px: Vector2 = Vector2.ZERO
@@ -122,7 +124,7 @@ func _web_status(delta: float) -> void:
 		return
 	_web_t = 0.5
 	var d: Dictionary = {
-		"v": "2.0.0-alpha1", "map": str(Data.MAP_ID), "mw": int(Data.MAPW), "mh": int(Data.MAPH), "state": state, "t": snappedf(time_s, 0.1), "units": units.size(),
+		"v": "2.0.0-alpha3", "map": str(Data.MAP_ID), "mw": int(Data.MAPW), "mh": int(Data.MAPH), "state": state, "cash": int(pools[0].get("cash", 0.0)), "research": int(pools[0].get("research", 0.0)), "tech_open": bool(hud != null and hud.tech_open), "t": snappedf(time_s, 0.1), "units": units.size(),
 		"fps": int(Engine.get_frames_per_second()), "winner": winner,
 		"vp0": snappedf(float(vp[0]), 0.1), "vp1": snappedf(float(vp[1]), 0.1),
 		"kills0": int(stats.get("kills", [0, 0])[0]), "yaw": cam_yaw, "zoom": cam_zoom, "mode": mode, "sel": sel.size(), "end_reason": end_reason, "vp": [float(vp[0]), float(vp[1])], "zones": _zones_summary(), "tut": tutorial_index(), "prog0": [float(world.zones[0]["prog"]), int(world.zones[0]["prog_team"])] if world.zones.size() > 0 else [], "pools": [int(pools[0]["fuel"]), int(pools[0]["ammo"])],
@@ -204,7 +206,8 @@ func _ready() -> void:
 
 
 func _register_mods() -> void:
-	pass
+	tech = TechScript.new()
+	register_mod("tech", tech)
 
 
 func register_mod(mname: String, m) -> void:
@@ -254,6 +257,8 @@ func start_game() -> void:
 	last_arty_time = -999.0
 	var smul: float = float([0.6, 1.0, 1.6][clampi(int(Data.START_RES), 0, 2)])
 	pools = [Data.POOL_START[0].duplicate(), Data.POOL_START[1].duplicate()]
+	if tech != null:
+		tech.reset()
 	for t0 in 2:
 		for k0 in pools[t0].keys():
 			pools[t0][k0] = float(pools[t0][k0]) * smul
@@ -1087,8 +1092,11 @@ func _supply_tick(dt: float) -> void:
 		if inc.is_empty():
 			continue
 		var pool: Dictionary = pools[b.team]
+		var inc_mul: float = 1.0
+		if tech != null:
+			inc_mul += tech.mod(int(b.team), "income_all")
 		for k in inc.keys():
-			pool[k] = minf(Data.CAP, float(pool[k]) + float(inc[k]) * dt)
+			pool[k] = minf(Data.CAP, float(pool.get(k, 0.0)) + float(inc[k]) * inc_mul * dt)
 	# sources refill from their team pool
 	for b in world.buildings:
 		if not b.alive or b.team < 0:
@@ -1377,6 +1385,8 @@ func fire_bullet(src, t, w: Dictionary, _i: int) -> void:
 	var dist: float = from.distance_to(to)
 	var falloff: float = clampf(1.45 - dist / maxf(float(w.get("range", 200.0)), 1.0), 0.55, 1.0)
 	var dmg: float = float(w.get("dmg", 5.0)) * falloff
+	if tech != null and str(t.get("role")) in ["veh", "arty"]:
+		dmg *= 1.0 + tech.mod(int(src.team), "dmg_veh")
 	if src.role == "inf":
 		var sc: Vector2i = src.cell()
 		if world.ground_at(sc.x, sc.y) == Data.G_TOWN:
@@ -2054,7 +2064,7 @@ func set_mode(m: String) -> void:
 				notify("Build bridge: drag across the water", Color(0.9, 0.85, 0.7))
 			"demolish":
 				notify("Demolish: drag across a bridge span", Color(0.95, 0.8, 0.6))
-			"depot", "bunker":
+			"depot", "bunker", "techlab":
 				notify("Place " + str(Data.BUILDINGS[m]["name"]), Color(0.9, 0.85, 0.7))
 	_ghost_clear()
 
@@ -2076,7 +2086,7 @@ func _mode_click_press(pos: Vector2) -> void:
 		"attack_move", "move":
 			_order_at(pos, mode == "attack_move")
 			mode = ""
-		"depot", "bunker":
+		"depot", "bunker", "techlab":
 			var bdef: Dictionary = Data.BUILDINGS[mode]
 			var w: int = int(bdef["w"])
 			var h: int = int(bdef["h"])
@@ -2271,7 +2281,9 @@ func _input(event: InputEvent) -> void:
 				paused = not paused
 				audio.play("click", Vector2.ZERO, -8.0)
 			KEY_ESCAPE:
-				if mode != "":
+				if hud != null and hud.tech_open:
+					hud.toggle_tech()
+				elif mode != "":
 					mode = ""
 					_ghost_clear()
 				elif hud != null and hud.build_open:
@@ -2300,6 +2312,11 @@ func _input(event: InputEvent) -> void:
 				set_mode("depot")
 			KEY_K:
 				set_mode("bunker")
+			KEY_L:
+				set_mode("techlab")
+			KEY_Y:
+				if hud != null:
+					hud.toggle_tech()
 			KEY_X:
 				set_mode("demolish")
 			KEY_P:
@@ -2545,7 +2562,7 @@ func _update_overlays() -> void:
 			break
 	# build ghost
 	fx.ghost = {}
-	if mode == "depot" or mode == "bunker":
+	if mode == "depot" or mode == "bunker" or mode == "techlab":
 		var bdef: Dictionary = Data.BUILDINGS[mode]
 		var w: int = int(bdef["w"])
 		var h: int = int(bdef["h"])
@@ -2593,6 +2610,10 @@ func _opt_positions() -> Dictionary:
 	if ba != null and is_instance_valid(ba) and ba.is_visible_in_tree():
 		var c3: Vector2 = ba.get_global_rect().get_center()
 		out["ai"] = [snappedf(c3.x, 0.1), snappedf(c3.y, 0.1)]
+	var bt = hud.get("btn_tech")
+	if bt != null and is_instance_valid(bt) and bt.is_visible_in_tree():
+		var c4: Vector2 = bt.get_global_rect().get_center()
+		out["tech"] = [snappedf(c4.x, 0.1), snappedf(c4.y, 0.1)]
 	var camd = hud.get("cam_btns")
 	if camd != null:
 		for ck in camd.keys():

@@ -951,6 +951,15 @@ static func icon_tex(kind: String) -> ImageTexture:
 			_rect(img, 2, 1, 2, 10, pole)
 			_rect(img, 4, 1, 7, 5, Color(0.95, 0.78, 1.0))
 			_rect(img, 4, 4, 5, 2, Color(0.74, 0.55, 0.85))
+		"cash":
+			_circle(img, 6.0, 6.0, 5.0, Color(0.95, 0.82, 0.38))
+			_circle(img, 6.0, 6.0, 3.8, Color(0.78, 0.62, 0.22))
+			_rect(img, 5, 3, 2, 6, Color(0.98, 0.9, 0.58))
+		"research":
+			_circle(img, 6.0, 6.0, 4.6, Color(0.52, 0.82, 0.98))
+			_rect(img, 5, 2, 2, 8, Color(0.86, 0.95, 1.0))
+			_rect(img, 2, 5, 8, 2, Color(0.86, 0.95, 1.0))
+			_circle(img, 6.0, 6.0, 1.4, Color(0.1, 0.16, 0.22))
 	var tex: ImageTexture = ImageTexture.create_from_image(img)
 	_icon_cache[kind] = tex
 	return tex

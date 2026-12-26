@@ -709,6 +709,82 @@ valley/river/city remain selectable in the menu (cycle MAP); missions keep their
   foreign CPU load (re-baseline when idle); idle-far units don't re-acquire distant (>1500 px) targets
   until woken by the 0.15 s proximity check (all weapons <1500 px).
 
+## v2.0.0 — Wave 8: Giant Front campaign, Save/Load, AI grand strategy
+
+**Giant Front is now the default mode** (first entry in MODE; old skirmish/mission modes stay).
+Giant map 512×384, 120 s quiet phase, preconfigured trench front, save/load, autosave and AI strategy.
+
+- **Preconfigured front** (`world._giant_preplace()` + `scripts/giant.gd`): two-row main trench lines on both
+  sides (702 cells total in the test seed), two-row second line (441), 7 bunkers per side, 4 forward depots
+  per side, 2 techlabs + 1 aidpost near each HQ, nearest airfield assigned to each side; existing industry
+  and oil is assigned to the closer side (seed check: refinery 2/2, factory 9/7, oil 15/20; existing neutral
+  bunkers stay neutral). Zones are pre-owned: NATO 6, OPFOR 4 including REFINERY 1–4 ownership; ALDENHOF is
+  the single **threatened** city at the front edge (supplies 0.82).
+- **Starting armies:** **24 units per side** — 20 roster (2 tank, 2 IFV, howitzer, MLRS, AA truck, 4 rifle,
+  2 AT, 2 engineer, medic, sniper, manpads, 2 trucks) + **3-air wing** (attack heli, transport heli, strike
+  jet) parked at the airfield + 1 ground-crew rifle inside crew radius. Four forward units are spawned on
+  the own trench line, the rest in a ring around HQ. Both sides start with `air_superiority` unlocked,
+  **reserve personnel** (men 500 → **640**), +250 fuel/ammo, +220 cash and **prestige 25**. Trucks are
+  explicitly routed to forward depots and `auto_logistics` is set to **auto** for both sides.
+- **Camera opens on the own front line** (not the HQ) so trenches, the bunker and the forward garrison are
+  visible immediately; fog reveals the local line and hides the rest of the depth.
+- **Quiet phase 120 s** (`giant.quiet`): no normal AI waves, no AI air strikes; at 24 s/58 s/92 s light
+  contact waves of **1–2 rifle squads** probe a non-player zone toward the front (never the NATO HQ).
+  After 120 s **escalation stages 1–4** (`1 + floor((t-120)/90)`, clamped 1..4): notification on each
+  stage, AI wave scale **1.15/1.32/1.55/1.8** (shorter wave intervals; wave-size cap +2 per stage), AI
+  air/agents enabled again. Light waves show `Contact — OPFOR patrols probe the front line` once.
+- **Power attacks:** every 140 s after the first at 150 s, a random region (zone name + centre) is chosen;
+  a 25 s warning queues a **POWER ATTACK WARNING — <REGION>** decision card (ETA, region in title/text,
+  BRACE / ACKNOWLEDGE options, risk labels) and toast. When the timer fires, 2 rifle squad + tank + IFV
+  spawn from the OPFOR side and attack-move the region centre (`power_attacks`, `power_waves`). BRACE is
+  cosmetic for now (the card is removed on choice; no defense modifier yet).
+- **Victory/defeat in Giant mode:** `vp_win_ok(team)` = VP ≥ 100 **and** ≥ 2 of 3 capitals (a capital =
+  all alive houses of a city owned by the team); OR all cities capitulated/owned (`all_cities_fallen_to`);
+  optional end goal `giant.industry_goal` (all OPFOR refineries/factories destroyed). `_vp_step` no longer
+  auto-ends Giant at 100 VP; `giant.tick` evaluates the combined conditions. HQ loss still ends the game.
+- **Save/Load v1** (`scripts/save.gd`, `user://save_giant.json`, Godot compressed container, ~108 KB /
+  3.79 MB raw JSON for the 48-unit start): pools, prestige, stats, VP/time, RNG seed+state, full world
+  arrays (ground/elev/strct/scorch/burn/crater + bi), bridge/mine/pontoon state, buildings (team, hp,
+  floors, stocks, garrisons, capture), units (kind/team/pos/heading/hp/ammo/fuel/battery/era/
+  ammo_mode/order/target/garrison/route/meta; per-soldier alive/hp/ammo/grenades/morale/fear/stamina/
+  satiety/xp/bleeding/position), fog vis/exp grids, zones, tech (done/upgrades/cur/prog), automation
+  policies, civilians/cities/reputation, giant campaign state, terrain fire/dyn, infra, prisoners, path
+  toggles. Restore reuses the already generated deterministic base when map+seed match (**save 241 ms /
+  load 703 ms** at load ~9 in the test; budget 1500 ms; without base reuse the first version took
+  ~3.1 s). **Autosave every 60 s** during play (headless `manual_sim` skipped unless `autosave_test`),
+  menu **CONTINUE** button loads the save (`load_last_save`: same map → immediate restore; other map/seed →
+  reload scene via `Data.PENDING_SAVE` static and restore in `start_game`).
+- **AI grand strategy** (`ai._do_strategy` + `_do_air/_do_waves` hooks): AI forces automation policies
+  `auto_logistics/auto_links/auto_spot_fire/auto_counter_battery/auto_drone_route` to **auto**; resolves its
+  own decision cards via `pick_roe(ids)` by difficulty — Easy `evac > precision > wait > blockade > shell >
+  banned`, Normal `precision > blockade > …`, Hard `shell > banned > blockade > precision > evac > wait`;
+  `ai.roe_choices` counted; existing `_do_research` (order logistics→drone_range→armor_plates→apfsds→…,
+  upgrades when cash > 260), `_do_agents`, `_do_air` run as before (air muted during quiet).
+- **Tests:** **23 suites / 1002 checks** (+ 10 duel pairs + Giant soak). New: `test_giant.gd` 57
+  (front counts, 24-unit armies, air wing/crew, routes, reserves, prestige, threatened city, quiet light
+  waves, 120 s escalation 1→4 and wave scaling, power-attack card/region/follow-up, AI ROE pick by
+  difficulty, policies, research/upgrade, capitals/capitulation/industry helpers, win trigger) and
+  `test_save.gd` 21 (file compressed, <1500 ms load, pools/units/positions/hp/ammo/fuel/era/soldiers/
+  routes, tech progress, policies, zones, fog hash, garrisons, menu CONTINUE and autosave). Selftest now
+  pins `Data.MODE = "skirmish"` because Giant is the default mode.
+- **Live v2.0.0** (pck **`75a78e0bf38f45fb`**, remote == local HTTP 200, JS_ERRORS `[]`):
+  `webtest_giant.py` — BOOT 19.4 s, menu mission `giant` (default), DEPLOY starts Giant with 48 units
+  (24/24), quiet True; Tactical Manager `tac_open True`; after 10 s idle units 49, TAC footer/hotkeys
+  readable, kills 0, `JS []`. Vision: `20_giant_start.png` shows zig-zag trench lines, grey bunker,
+  forward tanks on the line, smooth fog, single distinct toasts, no tofu; `21_giant_tac.png` shows the
+  TAC map with zones REFINERY 1–4, 3 towns, bridges, contacts and no tofu.
+- **Full `tests/run_all.sh` run:** 23/23 suites green (1002 checks), 10 duel pairs unresolved 0; `soak_big` in this run: **166.48 ms/tick**, 149.8 s wall under load, budget 220, 200 units / 600 soldiers alive.
+- **Perf honestly missed Wave-8 gate:** core start ~**390 draws** (gate ≤ 280), TAC open 721 draws,
+  `proc_ms` ~500, `fps` 4–5 right after Giant deploy **under system load ~9** (foreign ffmpeg/chromium;
+  alpha14 steady was 13 fps / 278 ms when less loaded). No unit/building batching in this wave — open
+  perf debt.
+- **Still open:** Save restore does not resume in-flight air ops, links firing timers, agents missions
+  or POW camps; standard `.gz` magic is not used (Godot compressed container); browser autosave/Continue
+  E2E not run (headless Continue path tested); power-attack BRACE has no gameplay effect; only one save
+  slot; no autosave-on-menu-exit; AI ROE test card is synthetic (AI rarely owns cities yet); optional
+  industry goal has no UI toggle; front is static; webtest_persist/standard webtest not re-run for
+  giant-default; draw/fps gate debt above.
+
 ## Controls & HUD (touch-first iPad)
 - **Camera rotation**: Q/E keys, HUD `⟲ ⟳` buttons (touch), and **two-finger twist** on touch
   screens; `+ −` zoom buttons and pinch zoom; 2-finger pan unchanged. New `zoom`/`yaw` state in `__tl`.

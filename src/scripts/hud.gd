@@ -782,7 +782,7 @@ func _buildMenu() -> void:
 	var sp := Control.new()
 	sp.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	head.add_child(sp)
-	var ver := _lbl("v2.0.0-alpha6 · Giant Front", 12, Color(0.45, 0.52, 0.58))
+	var ver := _lbl("v2.0.0-alpha7 · Giant Front", 12, Color(0.45, 0.52, 0.58))
 	ver.size_flags_vertical = Control.SIZE_SHRINK_END
 	head.add_child(ver)
 	var sub := _lbl("Modern Warfare RTS — Supply Lines · Trenches · Steel", 12, Color(0.78, 0.85, 0.9))

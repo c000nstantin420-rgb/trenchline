@@ -133,6 +133,8 @@ func _qa_tick(delta: float) -> void:
 
 
 func _qa_fire_demo() -> void:
+	if hud != null and hud.tech_open:
+		hud.toggle_tech()
 	var w = world
 	var best := Vector2i(-1, -1)
 	var best_d: float = 1e18
@@ -171,7 +173,7 @@ func _web_status(delta: float) -> void:
 		return
 	_web_t = 0.5
 	var d: Dictionary = {
-		"v": "2.0.0-alpha6", "map": str(Data.MAP_ID), "mw": int(Data.MAPW), "mh": int(Data.MAPH), "state": state, "cash": int(pools[0].get("cash", 0.0)), "research": int(pools[0].get("research", 0.0)), "tech_open": bool(hud != null and hud.tech_open), "fires": int(terrain.stats()["fires"]) if terrain != null else 0, "scars": int(terrain.stats()["scars"]) if terrain != null else 0, "t": snappedf(time_s, 0.1), "units": units.size(),
+		"v": "2.0.0-alpha7", "map": str(Data.MAP_ID), "mw": int(Data.MAPW), "mh": int(Data.MAPH), "state": state, "cash": int(pools[0].get("cash", 0.0)), "research": int(pools[0].get("research", 0.0)), "tech_open": bool(hud != null and hud.tech_open), "fires": int(terrain.stats()["fires"]) if terrain != null else 0, "scars": int(terrain.stats()["scars"]) if terrain != null else 0, "t": snappedf(time_s, 0.1), "units": units.size(),
 		"fps": int(Engine.get_frames_per_second()), "winner": winner,
 		"vp0": snappedf(float(vp[0]), 0.1), "vp1": snappedf(float(vp[1]), 0.1),
 		"kills0": int(stats.get("kills", [0, 0])[0]), "yaw": cam_yaw, "zoom": cam_zoom, "mode": mode, "sel": sel.size(), "end_reason": end_reason, "vp": [float(vp[0]), float(vp[1])], "zones": _zones_summary(), "tut": tutorial_index(), "prog0": [float(world.zones[0]["prog"]), int(world.zones[0]["prog_team"])] if world.zones.size() > 0 else [], "pools": [int(pools[0]["fuel"]), int(pools[0]["ammo"])],

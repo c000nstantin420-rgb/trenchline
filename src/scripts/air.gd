@@ -141,6 +141,7 @@ func launch(team: int, u, kind: String, opts: Dictionary = {}) -> Dictionary:
 		"dest": dest, "home": af.position, "speed": float(AirC.SPEED[str(u.kind)]),
 		"cargo": cargo, "evac_sq": evac_sq, "result": "", "patrol_t": float(AirC.CAP_PATROL),
 		"patrol_keep": float(opts.get("patrol", AirC.CAP_PATROL)), "cap_cd": 0.0,
+		"follow": bool(opts.get("follow", false)),
 	}
 	_next_id += 1
 	ops.append(op)
@@ -172,6 +173,8 @@ func tick(dt: float) -> void:
 			continue
 		var team: int = int(op["team"])
 		var ph: String = str(op["phase"])
+		if bool(op.get("follow", false)) and team == 0:
+			game.cam_target = u.position
 		if ph in ["out", "return"]:
 			var tp: Vector2 = op["dest"] if ph == "out" else op["home"]
 			var dv: Vector2 = tp - u.position

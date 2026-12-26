@@ -310,7 +310,7 @@ func _qa_air_demo() -> void:
 		return
 	var af = pr["af"]
 	var w = world
-	var tp: Vector2 = w.nearest_free_point(Vector2(clampf(af.position.x + 1650.0, 120.0, Data.map_px().x - 120.0), clampf(af.position.y + 480.0, 120.0, Data.map_px().y - 120.0)))
+	var tp: Vector2 = w.nearest_free_point(Vector2(clampf(af.position.x + 1450.0, 120.0, Data.map_px().x - 120.0), clampf(af.position.y + 420.0, 120.0, Data.map_px().y - 120.0)))
 	var has_t: bool = false
 	for u in units:
 		if u.alive and int(u.team) == 1 and u.position.distance_to(tp) <= 180.0:
@@ -322,14 +322,12 @@ func _qa_air_demo() -> void:
 		var tgi = spawn_unit("rifle", 1, w.nearest_free_point(tp + Vector2(55.0, 25.0)))
 		tgi.position = w.nearest_free_point(tp + Vector2(55.0, 25.0))
 	for u in units:
-		if u.alive and int(u.team) == 0 and u.role == "air" and air.unit_has_op(u) == null:
-			if str(u.kind) == "jet_strike":
-				air.launch(0, u, "STRIKE", {"pos": tp})
-			elif str(u.kind) == "heli_atk":
-				air.launch(0, u, "STRIKE", {"pos": tp})
-	cam_target = af.position.lerp(tp, 0.4)
-	cam_zoom = 1.25
-	notify("QA: air strike launched", Color(0.65, 0.9, 1.0))
+		if u.alive and int(u.team) == 0 and str(u.kind) == "heli_atk" and air.unit_has_op(u) == null:
+			air.launch(0, u, "STRIKE", {"pos": tp, "follow": true})
+			break
+	cam_target = af.position
+	cam_zoom = 1.2
+	notify("QA: attack helicopter strike launched", Color(0.65, 0.9, 1.0))
 
 
 func _qa_air_trans_demo() -> void:
@@ -353,11 +351,11 @@ func _qa_air_trans_demo() -> void:
 			break
 	if cargo == null:
 		cargo = spawn_unit("rifle", 0, w.nearest_free_point(af.position + Vector2(-70.0, 90.0)))
-	if air.launch(0, heli, "TRANSPORT", {"cargo": cargo, "pos": dest}).is_empty():
+	if air.launch(0, heli, "TRANSPORT", {"cargo": cargo, "pos": dest, "follow": true}).is_empty():
 		notify("QA airtrans: " + air.last_error, Color(1.0, 0.6, 0.4))
 		return
-	cam_target = af.position.lerp(dest, 0.5)
-	cam_zoom = 1.15
+	cam_target = af.position
+	cam_zoom = 1.2
 	notify("QA: transport helicopter launched", Color(0.65, 0.9, 1.0))
 
 

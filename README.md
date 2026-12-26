@@ -479,6 +479,50 @@ valley/river/city remain selectable in the menu (cycle MAP); missions keep their
   jammer once researched); TAC polish (cluster labels, alert dedupe) → Wave 9. Next: **Wave 4**
   people/injuries, deep logistics, medical/training.
 
+## v2.0.0-alpha11 — Wave 4: people/injuries, field medics, deep logistics, training
+
+- **Real soldier model** (`scripts/people.gd`, `content/injuries.gd`, module `people`): every soldier now
+  has `morale, fear, stamina, satiety, xp, injuries[], bleeding, carried_kg` (contract 4.3). Hits can
+  wound instead of just subtracting hp: bullet → bleed 35 % / concussion 15 % / fracture 10 %; blast →
+  concussion/burn/fracture; fire/gas apply burn/gas injuries. **8 injury types** with modifiers:
+  bleed (hp drain 1.4/s ×sev), fracture (speed ×0.55), concussion (aim ×0.6, ROF ×0.85), burn (hp drain +
+  fear), gas (hp drain, aim ×0.5, vision ×0.5), shock, frostbite, amputation (permanent speed ×0.65).
+  Bleeding ticks hp and kills untreated soldiers. Fear rises from suppression, blasts (`explode` radius
+  ≥70 → `people.on_blast`) and squad deaths (+0.35 each); **fear > 1.2 sends the squad to cover**
+  (`_retreat_squad` sets `order_move` to nearest cover cell, 6 s cooldown). Stamina drains while moving,
+  recovers when stationary; satiety drains over ~8 min, hunger (<0.15) costs morale/stamina.
+- **Field Medic Team** (new unit, Infantry tab; 3 soldiers with SMG-class weapons, white-cross icon):
+  every 0.25 s treats friendly wounded within ~150 px — stops bleeding, removes bleed injury, +3.2 hp/s.
+  **Field Hospital `aidpost`** (engineer key **O**, 2×2, 520 hp, 50F/20M/140C): stationary squads within
+  175 px stop bleeding, heal +6 hp/s, rest stamina/fear, and non-permanent injuries heal over their
+  `heal_time` (fracture 34 s, etc.); permanent amputation stays. **Training Camp `training`** (key **F**,
+  40F/20M/10M/150C): newly spawned infantry squads start with +1 XP (XP level gives +5 % aim/ROF via
+  `people.xp_mult` in soldier aim time & cooldown). Houses now also produce **+0.18 food/s**; soldiers
+  eat from the team food pool near own buildings (`satiety` +0.11/s, pool −0.08/s).
+- **Deep logistics** (`scripts/logistics.gd`, rule `auto_logistics`): detects demand (unit ammo <55 %,
+  fuel <45 %, squad satiety <45 %), picks the nearest own depot within 1800 px, and (policy **auto**)
+  assigns an idle truck (`route_target`) which then loads at HQ/stock source and delivers to the depot
+  (existing truck shuttle logic). Policy **ask** queues a decision without moving trucks; default is
+  **ask** so existing manual truck behaviour is never overridden silently. Switch in Tactical Manager →
+  RULES (now 6 rules incl. auto_logistics).
+- **HUD squad detail**: selecting a single infantry squad shows `SQUAD DETAIL · Eff X%`, `XP / Fear /
+  Satiety / Stamina` and a two-column roster `R# hp STATUS` (OK/BLEED/FRAC/CONC/BURN/GAS/SHOCK/FROST/
+  AMPUT/FEAR/PANIC/HUNGRY/HUNGER/TIRED) next to the unit card. Help line now lists `O aidpost · F training`.
+- **Visuals**: aidpost (white building with red cross) and training camp models in view3d; medic sprite
+  gets a white cross armband.
+- **Tests (13 suites, 730 checks):** selftest 226, mapdefs 15, bus 7, tech 42, terrain 49, comms 22,
+  intel 31, links 22, **people 29**, **logistics 12**, mapcheck 150, mapcheck_giant 120, duel 5/5.
+- **Live (alpha11, pck `85203703…`):** BOOT 19.9 s, steady 8 fps, draws 269, JS_ERRORS [];
+  W4 QA shot: SQUAD DETAIL panel rendered without overlap (e.g. `Eff 93% · XP 1 · Fear 0.4 · Satiety
+  43 % · Stamina 74 %`, `R1 31 FRAC`, R2–R5 56 OK), medic had already stopped R1's bleed; JS [].
+  Perf note: steady fps dipped 12 → 8 (proc_ms ~300 vs 266) after adding the population scan — still
+  above the 6.5 gate but P0.3 sim-LOD leftovers matter more now.
+- **Still open:** German "Field Hospital/Lazarett" has no squad reassignment/rotation UI yet, no
+  replacement convoy/squad replenish order, no amputation/invalid → men-pool return, frostbite only via
+  injury data (no automatic cold roll yet), AI doesn't build aidpost/training/training logic, P0.3 perf
+  leftovers, food/age long-term balance. Next: **Wave 5** civilians/siege + ROE, Geheimdienst/agents,
+  infrastructure/surrender/POW camps.
+
 ## Controls & HUD (touch-first iPad)
 - **Camera rotation**: Q/E keys, HUD `⟲ ⟳` buttons (touch), and **two-finger twist** on touch
   screens; `+ −` zoom buttons and pinch zoom; 2-finger pan unchanged. New `zoom`/`yaw` state in `__tl`.
